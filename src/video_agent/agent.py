@@ -28,18 +28,16 @@ from pathlib import Path
 import jsonschema
 
 from .assets import LoraCatalog
-from .config import ROOT
 from .freevideo import FreeVideoError
 from .i18n import tr
 from .mcp_client import MCPError
-from .planner import AGENT_CLIS, ONLINE_APIS
+from .planner import AGENT_CLIS, ONLINE_APIS, load_rules
 from .policy import Policies, classify_round
 from .production import ProductionError
 from .render import ParamError
 from .studio import StudioError
 
 log = logging.getLogger("aco_lw.agent")
-RULES_FILE = ROOT / "prompts" / "agent_rules.md"
 TERMINAL_RUN = {"done", "failed", "cancelled"}
 MAX_RESULT_CHARS = 4000
 FREEVIDEO_ENV = (
@@ -50,6 +48,16 @@ FREEVIDEO_ENV = (
     "decisions, `run_command` / `load_skill` / `mcp_call` for downloads and research. Finish with "
     "a short report: what you made, where it is (FreeVideo library / project) and what to decide next."
 )
+
+
+def _json_args(raw: str | None) -> str:
+    """Tool-call arguments as a JSON object string; anything else becomes "{}" (old truncated calls)."""
+    try:
+        if isinstance(json.loads(raw or ""), dict):
+            return raw
+    except json.JSONDecodeError:
+        pass
+    return "{}"
 
 
 # ---------------- tool definitions ----------------
@@ -1451,7 +1459,7 @@ class AgentRuntime:
     def system_prompt(self, project_id: str, session: dict | None) -> str:
         # agent rules + the same template docs, project memory and session summary as the planner
         # (stable prefix)
-        rules = RULES_FILE.read_text().strip()
+        rules = load_rules("agent_rules.md", self.studio.orch.cfg.data_dir)
         skills = self.toolbox.skills_index()
         if skills:
             rules += "\n\n## Skills (load_skill before a task one covers)\n" + skills
@@ -1481,7 +1489,7 @@ class AgentRuntime:
                     {
                         "id": c["id"],
                         "type": "function",
-                        "function": {"name": c["name"], "arguments": c["arguments"]},
+                        "function": {"name": c["name"], "arguments": _json_args(c["arguments"])},
                     }
                     for c in m["tool_calls"]
                 ]
@@ -1685,7 +1693,7 @@ class AgentRuntime:
             self._log_policy(
                 run, f"local LLM unavailable → this step used {res.backend or backend.name}"
             )
-        calls = res.tool_calls
+        calls = [self._check_args(c, res.truncated) for c in res.tool_calls]
         extra = (
             {"anthropic": res.raw_content} if (res.backend or "").startswith("anthropic") else {}
         )
@@ -1880,7 +1888,31 @@ class AgentRuntime:
             "call the same tool again to keep waiting",
         }
 
+    def _check_args(self, call: dict, truncated: bool) -> dict:
+        """Arguments that are not valid JSON (usually cut off at max_tokens) are stored as "{}" plus
+        an error, so the history replays cleanly and the tool is not run with missing parameters."""
+        raw = call.get("arguments") or ""
+        if not truncated and not raw.strip():
+            return {**call, "arguments": "{}"}
+        try:
+            if isinstance(json.loads(raw), dict):  # complete even if the turn was cut off later
+                return call
+        except json.JSONDecodeError:
+            pass
+        if truncated:
+            err = (
+                f"output hit the output cap ({self.cfg.llm_max_tokens or 'model maximum'} tokens) "
+                "and the tool call was cut off "
+                f"after {len(raw)} characters of arguments; nothing was run. Split large content "
+                "into several smaller calls (e.g. several smaller files)."
+            )
+        else:
+            err = f"arguments are not valid JSON ({len(raw)} characters); nothing was run"
+        return {**call, "arguments": "{}", "bad_args": err}
+
     def _execute(self, run: dict, call: dict, say) -> None:
+        if call.get("bad_args"):
+            return self._tool_done(run, call, {}, {"error": call["bad_args"]})
         tool = self.tools.get(call["name"])
         ctx = {
             "run_id": run["id"],

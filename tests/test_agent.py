@@ -114,6 +114,39 @@ def test_multiple_tool_calls_keep_order_and_ids(env):
     assert sent[-4]["tool_calls"][2]["id"] == "C"
 
 
+def test_truncated_tool_call_is_not_run_and_replays_as_valid_json(env):
+    """Output cut off at max_tokens: the half-written call is not executed, the model is told to
+    split the content, and the replayed arguments are "{}" (LM Studio 500s on invalid JSON)."""
+    studio, make, _ = env
+    a, script = make(
+        {"tool_calls": [{"id": "W", "name": "write_file", "arguments": ""}], "truncated": True},
+        {
+            "tool_calls": [{"id": "X", "name": "write_file", "arguments": '{"path": "a.md", "con'}],
+            "truncated": True,
+        },
+        {"text": "ok"},
+    )
+    a.inbound("web", "write a long script", lambda t, b=None: None)
+    run_all(a)
+    # llm_max_tokens = 0 (default): no cap sent, the model's maximum applies
+    assert a.planner.backend.max_tokens is None
+    sent = script.seen[2]
+    tool_msgs = [m for m in sent if m["role"] == "tool"]
+    assert all("cut off" in m["content"] for m in tool_msgs)
+    replayed = [c for m in sent if m["role"] == "assistant" for c in m.get("tool_calls") or []]
+    assert [c["function"]["arguments"] for c in replayed] == ["{}", "{}"]
+    assert last_run(studio)["status"] == "done"
+
+
+def test_old_invalid_arguments_in_history_replay_as_empty_object():
+    from video_agent.agent import _json_args
+
+    assert _json_args("") == "{}"
+    assert _json_args('{"path": "a') == "{}"
+    assert _json_args("[1]") == "{}"
+    assert _json_args('{"a": 1}') == '{"a": 1}'
+
+
 def test_parks_while_video_renders_and_resumes(env):
     studio, make, _ = env
     a, script = make({"text": "answer"})
@@ -488,20 +521,6 @@ def test_comfy_args_sent_as_a_json_string_are_decoded(env, monkeypatch):
     assert seen["args"] == {"action": "list"}
 
 
-
-def test_zero_max_steps_means_no_limit(env):
-    """agent_max_steps = 0: the step budget never ends a run (the repeat guard still stops loops)."""
-    studio, make, said = env
-    steps = [
-        {"tool_calls": [call("get_status" if i % 2 else "get_project", cid=str(i))]}
-        for i in range(50)
-    ]
-    a, _ = make(*steps, {"text": "all done"})
-    a.runtime.max_steps = 0
-    a.inbound("web", "long task", lambda t, b=None: None)
-    run_all(a)
-    run = last_run(studio)
-    assert run["status"] == "done" and run["steps"] > 40 and said[-1][0] == "all done"
 # ---------------- LoRA catalog in the prompt; cost-based approval ----------------
 def test_agent_prompt_lists_installed_loras(env, tmp_path):
     studio, make, _ = env
@@ -577,6 +596,26 @@ def test_unmeasured_tier_over_budget_or_unknown_asks_with_estimate(env):
     a2.inbound("web", "go", lambda t, b=None: None)
     run_all(a2)
     assert "?" in [t for t, b in said if b][-1]
+
+
+def test_zero_max_steps_means_no_limit(env):
+    """agent_max_steps = 0: the step budget never ends a run (the repeat guard still stops loops)."""
+    studio, make, said = env
+    steps = [
+        {"tool_calls": [call("get_status" if i % 2 else "get_project", cid=str(i))]}
+        for i in range(50)
+    ]
+    a, _ = make(*steps, {"text": "all done"})
+    a.runtime.max_steps = 0
+    a.inbound("web", "long task", lambda t, b=None: None)
+    run_all(a)
+    run = last_run(studio)
+    assert run["status"] == "done" and run["steps"] > 40 and said[-1][0] == "all done"
+
+
+# ---------------- LoRA catalog in the prompt; cost-based approval ----------------
+
+
 def test_run_stage_suspends_the_agent_until_the_stage_stops_running(env, tmp_path):
     """The agent queued a running stage again and again while an adaptation took 12 minutes;
     now it is suspended on the stage and resumed with its result."""
@@ -791,3 +830,22 @@ def test_clear_queue_stops_runs_and_drops_queued_renders(env):
     a.runtime.resolve(f"round:{studio.store.rounds()[0]['id']}", {"state": "review"})
     run_all(a)
     assert last_run(studio)["status"] == "cancelled"
+
+
+def test_local_rules_override(env):
+    studio, make, _ = env
+    a, _ = make()
+    rt = a.runtime
+    default_agent = rt.system_prompt(None, None)
+    default_planner = a.planner.system_prompt(None, None)
+    local = studio.orch.cfg.data_dir / "prompts"
+    local.mkdir(parents=True, exist_ok=True)
+    (local / "agent_rules.md").write_text("MY AGENT RULES\n")
+    (local / "planner_rules.md").write_text("MY PLANNER RULES\n")
+    assert rt.system_prompt(None, None).startswith("MY AGENT RULES")
+    assert a.planner.system_prompt(None, None).startswith("MY PLANNER RULES")
+    assert "## 可用模板" in rt.system_prompt(None, None)  # templates are still appended
+    for f in local.iterdir():
+        f.unlink()
+    assert rt.system_prompt(None, None) == default_agent
+    assert a.planner.system_prompt(None, None) == default_planner

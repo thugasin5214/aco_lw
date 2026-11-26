@@ -435,3 +435,18 @@ def test_stop_and_delete_with_nothing_running_deletes_at_once(studio):
     rnd = studio.start_round("flux2-t2i", {"seed": 1})
     out = studio.stop_round(rnd["id"], delete=True)
     assert out["deleted"] and studio.store.get_round(rnd["id"]) is None
+
+
+def test_progress_and_architecture_pages_are_local_only(studio):
+    """They are not in the public repository; without the local copy the tab says so."""
+    from video_agent.config import ROOT
+    from video_agent.web import create_app
+
+    actions = Actions(studio, Planner(studio.orch.cfg, studio.store, studio.orch.registry))
+    c = TestClient(create_app(studio.orch.cfg, actions))
+    assert not (ROOT / "docs" / "progress.html").exists()
+    for url in ("/progress", "/architecture", "/architecture.zh-CN.html"):
+        r = c.get(url)
+        assert r.status_code == 200
+        local = (ROOT / "internal" / "docs" / "architecture.html").exists()
+        assert local or "developer's machine" in r.text
