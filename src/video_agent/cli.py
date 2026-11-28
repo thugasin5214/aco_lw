@@ -412,13 +412,14 @@ def bench_score(
     faces: bool = True,
     vahbench: bool = False,
     judge_model: Annotated[str | None, typer.Option()] = None,
+    keep_judge: Annotated[bool, typer.Option(help="reuse the earlier judge result")] = False,
 ) -> None:
     """Score a run folder (data/bench/runs/RUN): metrics, faces, online judge, VAHBench."""
     from .bench.score import score as do_score
 
     cfg = config.load()
     run_dir = cfg.data_dir / "bench" / "runs" / run
-    m = do_score(run_dir, cfg, judge, faces, vahbench, judge_model)
+    m = do_score(run_dir, cfg, judge, faces, vahbench, judge_model, keep_judge)
     keep = {k: m[k] for k in ("case", "brain", "time", "loops", "self_review", "loras")}
     keep["judge_overall"] = ((m.get("judge") or {}).get("overall") or {}).get("score")
     typer.echo(json.dumps(keep, ensure_ascii=False, indent=2))

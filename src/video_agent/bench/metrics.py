@@ -120,12 +120,17 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
         float(((t["metrics"] or {}).get("gate") or {}).get("waited_s") or 0) for t in tasks
     )
     render_s = sum(exec_s.values())
-    wasted = 0.0
+    # wasted: renders that failed / timed out, and whole rounds that were rejected or cancelled.
+    # The unpicked siblings of a selected candidate are the normal price of choosing: counted
+    # apart (unpicked), not as waste.
+    wasted = unpicked = 0.0
     for t in tasks:
         rnd = rounds.get(t["round_id"]) or {}
-        rejected = (rnd.get("decision") or {}).get("action") in ("reject", "cancel")
-        if t["state"] in WASTED_STATES or (rejected and t["outputs"]):
+        action = (rnd.get("decision") or {}).get("action")
+        if t["state"] in ("failed", "timeout") or action in ("reject", "cancel"):
             wasted += exec_s[t["id"]]
+        elif t["state"] == "rejected" and action == "select":
+            unpicked += exec_s[t["id"]]
     exp = _json((run_dir / "export.json").read_text()) if (run_dir / "export.json").exists() else {}
     delivered_s = sum(float(e.get("seconds") or 0) for e in exp.get("episodes") or [])
     mem = [(t["metrics"] or {}).get("memory") or {} for t in tasks]
@@ -137,6 +142,21 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
         if m["role"] == "assistant"
         for c in (m["tool_calls"] or [])
     ]
+    # a delegated CLI agent (claude_code / codex) calls our tools over MCP: there is no assistant
+    # turn of ours, only the tool results
+    ours = {c["id"] for m in msgs if m["role"] == "assistant" for c in (m["tool_calls"] or [])}
+    calls += [
+        (m["name"], "") for m in msgs if m["role"] == "tool" and m["tool_call_id"] not in ours
+    ]
+    delegated = [
+        r
+        for r in runs
+        if (r["waiting"] or {}).get("agent")
+        or any(
+            m["role"] == "tool" and m["tool_call_id"] not in ours for m in store.agent_msgs(r["id"])
+        )
+    ]
+    agent_s = sum(max(0.0, r["updated"] - r["created"]) for r in delegated)
     results = [m for m in msgs if m["role"] == "tool"]
     same_in_row, best = 1, 1
     for a, b in itertools.pairwise(calls):
@@ -256,6 +276,9 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
             "render_s": round(render_s, 1),
             "gate_wait_s": round(gate_wait, 1),
             "wasted_render_s": round(wasted, 1),
+            "unpicked_render_s": round(unpicked, 1),
+            # a CLI agent's thinking time is not reported per turn: its whole run time instead
+            "delegated_agent_s": round(agent_s, 1),
             "delivered_s": round(delivered_s, 1),
             "render_s_per_delivered_s": round(render_s / delivered_s, 1) if delivered_s else None,
             "peak_used_gib": max((m.get("peak_used_gib") or 0 for m in mem), default=0),
