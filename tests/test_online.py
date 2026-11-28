@@ -529,3 +529,33 @@ def test_local_agent_delegates_subtask_to_claude_code_after_approval(env, monkey
     a2.runtime.on_approval(m["id"], True)
     run_all(a2)
     assert names == ["claude_code"] and said[-1][0] == "CC says: fixed"
+
+
+def test_cli_limit_is_on_idleness_not_total_time(tmp_path):
+    """A delegated CLI agent that waits on renders (a pending tool call) is not stopped; one that
+    does nothing for agent_cli_timeout_s is."""
+    import subprocess
+    import sys
+    import time
+
+    import pytest
+
+    from video_agent.agent_cli import AgentCLI
+    from video_agent.config import Settings
+
+    cfg = Settings(data_dir=tmp_path, agent_cli_timeout_s=1)
+    cli = AgentCLI("codex", cfg)
+
+    def proc():
+        return subprocess.Popen(
+            [sys.executable, "-c", "import sys,time; sys.stdin.read(); time.sleep(3); print('ok')"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    out, _ = cli._wait(proc(), "go", lambda: time.time())  # always active (waiting on a render)
+    assert out.strip() == "ok"
+    with pytest.raises(subprocess.TimeoutExpired):
+        cli._wait(proc(), "go", lambda: time.time() - 60)  # nothing for a minute

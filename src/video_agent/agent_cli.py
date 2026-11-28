@@ -88,6 +88,50 @@ class AgentCLI:
             cmd += ["-m", self.cfg.codex_model]
         return [*cmd, "-"]  # instructions come from stdin
 
+    def _wait(self, proc: subprocess.Popen, prompt: str, activity) -> tuple[str, str]:
+        """Wait for the CLI. The limit is on *idleness*, not on total time: the agent may wait for
+        renders for hours (each wait is a tool call that is still pending). It is stopped only when
+        nothing happened for agent_cli_timeout_s, or after agent_cli_max_s in total (0: no cap)."""
+        idle_limit = self.cfg.agent_cli_timeout_s
+        cap = getattr(self.cfg, "agent_cli_max_s", 0) or 0
+        start = time.monotonic()
+        out: list[str] = []
+        err: list[str] = []
+
+        def pump(stream, sink):
+            for line in iter(stream.readline, ""):
+                sink.append(line)
+
+        import threading
+
+        threads = [
+            threading.Thread(target=pump, args=(proc.stdout, out), daemon=True),
+            threading.Thread(target=pump, args=(proc.stderr, err), daemon=True),
+        ]
+        for th in threads:
+            th.start()
+        proc.stdin.write(prompt)
+        proc.stdin.close()
+        while proc.poll() is None:
+            time.sleep(2)
+            now = time.monotonic()
+            last = activity() if activity else None  # wall time of the last tool activity
+            idle = now - start if last is None else time.time() - last
+            if (idle_limit and idle > idle_limit) or (cap and now - start > cap):
+                proc.kill()
+                proc.wait()
+                why = "idle" if idle_limit and idle > idle_limit else "total"
+                raise subprocess.TimeoutExpired(
+                    proc.args, idle_limit if why == "idle" else cap, output="".join(out)
+                )
+        for th in threads:
+            th.join(timeout=5)
+        return "".join(out), "".join(err)
+
+    # set by the runtime: activity() → wall time of the run's last tool activity (now while a
+    # tool call is still pending), used for the idle limit
+    activity = None
+
     def run(self, run_id: str, prompt: str, url: str) -> tuple[str, dict]:
         # an empty temp directory outside the repo: the CLI sees no project files or git info
         # (measured: inside the repo it picks up commit history)
@@ -96,17 +140,18 @@ class AgentCLI:
         workdir = Path(tempfile.gettempdir()) / "aco_lw_agent_cli"
         workdir.mkdir(exist_ok=True)
         t = time.monotonic()
-        proc = subprocess.run(
+        popen = subprocess.Popen(
             self.command(run_id, url, workdir),
-            input=prompt,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            capture_output=True,
             cwd=workdir,
-            check=False,
-            timeout=self.cfg.agent_cli_timeout_s,
         )
+        stdout, stderr = self._wait(popen, prompt, self.activity)
+        proc = subprocess.CompletedProcess(popen.args, popen.returncode, stdout, stderr)
         stats = {"seconds": round(time.monotonic() - t, 1), "via": self.name}
         if self.name in ("claude_code", "freevideo"):
             try:

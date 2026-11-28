@@ -239,7 +239,9 @@ def test_judge_review_rejects_then_must_pick(tmp_path, make_orch, fake, monkeypa
         return {"pick": None, "reject_note": "faces too round", "scores": [{"idx": 1, "score": 2}]}
 
     monkeypatch.setattr(judge, "pick", fake_pick)
-    _studio, _pid, _run, rnd, r = review_setup(tmp_path, make_orch, fake, pick="judge", max_rejects=1)
+    _studio, _pid, _run, rnd, r = review_setup(
+        tmp_path, make_orch, fake, pick="judge", max_rejects=1
+    )
     d1 = r.decide(rnd)
     assert d1["action"] == "reject" and d1["note"] == "faces too round"
     d2 = r.decide(rnd)  # rejected once already: the judge must pick now
@@ -276,3 +278,26 @@ def test_scripted_rejection_comes_first(tmp_path, make_orch, fake):
     )
     assert r.decide(rnd)["note"] == "make her look older"
     assert r.decide(rnd) == {**r.decide(rnd), "action": "pick"}  # then the fixed rule
+
+
+@needs_ffmpeg
+def test_bench_view_lists_and_details_runs(tmp_path, make_orch, fake):
+    from video_agent.bench import view
+
+    studio = Studio(make_orch(fake), round_size=1)
+    run_dir, _ = fake_run(tmp_path, studio)
+    data = tmp_path / "data"
+    (data / "bench" / "runs").mkdir(parents=True)
+    dest = data / "bench" / "runs" / "r1"
+    shutil.copytree(run_dir, dest)
+    export.export(dest, studio.store, tmp_path / "export")
+    m = metrics.collect(dest, studio.store, {})
+    (dest / "score.json").write_text(json.dumps(m))
+    rows = view.list_runs(data)
+    assert rows[0]["run"] == "r1" and rows[0]["brain"] == "local" and rows[0]["scored"]
+    d = view.run_detail("r1", studio.store, data)
+    assert len(d["rounds"]) == 2 and d["rounds"][0]["tasks"][0]["exec_s"] == 30.0
+    assert d["episodes"][0]["url"] == "/api/bench/file/r1/export/episode1.mp4"
+    assert view.file_path("r1", "export/episode1.mp4", data).is_file()
+    with pytest.raises(FileNotFoundError):
+        view.file_path("r1", "../../../etc/passwd", data)
