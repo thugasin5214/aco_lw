@@ -301,6 +301,8 @@ A ChatGPT subscription is not an API: use it through `codex`; `openai` bills an 
 - **H3 video LoRAs** (camera moves, dance / motion, style, adult): template `h3-lora-ref`. The character picture is a reference for the whole clip; `lora` / `lora2` / `lora3` stack up to three LoRAs, and their trigger words go into the prompt. Many community LoRAs record no base model, so add `base: minimax-h3` in `data/loras.yaml` for the agent to match them to the template. Adult LoRAs are only for clearly adult fictional characters.
 - **Confirmed by you**: the agent proposes "character → LoRA, strength" with `propose_memory`; once you confirm, the project uses it from then on.
 
+- A delegated agent (Claude Code / Codex, `/model` or the bench's online brains) is stopped only after `agent_cli_timeout_s` (default 1 h) **without activity**; waiting for its renders counts as activity. `agent_cli_max_s` caps the total time (0 = no cap).
+
 ### 3.12 The agent plans; your ComfyUI workflows; steering a working agent
 In agent mode (free text) the agent plans the whole job itself: split and tighten a script, choose shot lengths, workflows, models and LoRAs, try, check and iterate. aco only schedules by memory (loading / unloading the LLM, queueing renders) and keeps its tool calls. The other way of working is a production (§3.8, §3.13): there the workflow's rules run the stages and you review them.
 
@@ -353,6 +355,7 @@ uv run va bench report                       # one table: data/bench/report.md
 - **Online judge**: Claude Code (`claude -p`, your login) reads contact sheets with the brief, the steering messages and the final report, and scores fidelity, consistency, plausibility, quality, expressiveness (1–5, 3 = usable), the must-keep list, steering compliance and honesty. Measured on one clip: about 17 s per judgment.
 - **VAHBench** (`--vahbench` on run / score): the run is exported to VAHBench's layout (`data/bench/export/aco/<brain>/<case>/`) and scored by its evaluator (cloned into `data/bench/VAHBench`, its own virtualenv; its LLM extraction goes through `claude -p`). Its paper's detectors are not public, so scores are "partial" and not comparable with the paper.
 - Cases can add judge axes: `hook` (viral short-drama hook, reversal, cliffhanger) and `appeal` (how attractive and fitting the leads look, also in motion). Face quality is measured too: detector confidence, face size in pixels, sharpness of the face crop.
+- **Benchmark tab** in the console: every run with its headline numbers; tick two or three runs of the same case for a side-by-side comparison — all metrics in one table (best value in green), the judge's reasons, the delivered episodes, contact sheets, every round with its candidates and render times, the scripted user's timeline and the agent's final report.
 - `quality_per_hour` in the report puts the judge's overall score next to the wall time: a longer render is not a better one.
 
 ## 4. Resources and memory policy (automatic)

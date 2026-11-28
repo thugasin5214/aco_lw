@@ -217,6 +217,16 @@ def still_running_view(store, rnd: dict) -> dict:
     }
 
 
+def _tier_view(tier) -> dict:
+    """A tier for the agent: its values plus orientation and seconds, so it can match the
+    requested aspect ratio and length."""
+    v = dict(tier.values())
+    w, h = v.get("width"), v.get("height")
+    if isinstance(w, int) and isinstance(h, int):
+        v["orientation"] = "portrait" if h > w else "landscape" if w > h else "square"
+    return {**v, "measured": tier.verified}
+
+
 def park_reason(why: str) -> str:
     """llm_admit's internal reason → one human-readable sentence."""
     if "film" in why:
@@ -324,9 +334,7 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
                     "name": t.name,
                     "kind": t.kind,
                     "title": t.title,
-                    "tiers": {
-                        k: {**v.values(), "measured": v.verified} for k, v in t.tiers.items()
-                    },
+                    "tiers": {k: _tier_view(v) for k, v in t.tiers.items()},
                     "params": [n for n in t.slots if n not in ("width", "height", "seconds")],
                 }
             )
@@ -1926,7 +1934,9 @@ class AgentRuntime:
         run = self.store.get_run(run_id)
         url = f"http://127.0.0.1:{self.cfg.web_port}"
         try:
-            text, stats = self.cli_runner(name).run(run_id, self.cli_prompt(run), url)
+            runner = self.cli_runner(name)
+            runner.activity = lambda: self._cli_activity(run_id)  # for the idle limit
+            text, stats = runner.run(run_id, self.cli_prompt(run), url)
             status = "done"
         except Exception as e:  # CLI failed: tell you why and mark the run failed
             log.exception("agent CLI %s failed", name)
@@ -1940,6 +1950,14 @@ class AgentRuntime:
         self.store.update_run(run_id, status="running")  # leave delegated before finishing
         self._finish(self.store.get_run(run_id), None, status, say_text=text)
         self.resolve(f"run:{run_id}", {"status": status, "reply": text})  # wake runs waiting for it
+
+    def _cli_activity(self, run_id: str) -> float | None:
+        """When a delegated CLI agent last did something: now while one of its tool calls is
+        still pending (a render it waits for), else its last tool call."""
+        msgs = [m for m in self.store.agent_msgs(run_id) if m["role"] == "tool"]
+        if any(m["status"] != "done" for m in msgs):
+            return time.time()
+        return max((m["created"] for m in msgs), default=None)
 
     def cli_runner(self, name: str):
         from .agent_cli import AgentCLI

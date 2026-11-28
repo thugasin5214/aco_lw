@@ -71,7 +71,10 @@ class Settings:
     claude_model: str = ""  # empty: Claude Code's own default model
     codex_cmd: str = "codex"
     codex_model: str = ""
+    # a delegated CLI agent (Claude Code / Codex) is stopped after this long *without activity*;
+    # waiting for its renders counts as activity
     agent_cli_timeout_s: int = 3600
+    agent_cli_max_s: int = 0  # cap on the total time of one delegated run (0: none)
     openai_base_url: str = ""  # openai_compatible: any OpenAI-compatible service
     # shared by openai (official API, ChatGPT's models) and openai_compatible
     openai_model: str = ""
