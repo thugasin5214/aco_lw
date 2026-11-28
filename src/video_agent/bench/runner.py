@@ -86,6 +86,8 @@ class Runner:
                 (f.get("value") for f in got["fields"] if f["name"] == "allow_online"), False
             ),
             "runtime": got["runtime"],
+            # the project your own messages go to: the run switches to its bench project
+            "project_id": (self.api.get("/api/system").json().get("project") or {}).get("id"),
         }
         project = self.post("/api/projects", {"name": f"bench · {self.case.id} · {self.brain}"})
         self.project_id = project["id"]
@@ -100,11 +102,12 @@ class Runner:
         (self.dir / "run.json").write_text(
             json.dumps(
                 {
-                    "case": self.case.model_dump(),
+                    "case": self.case.model_dump(mode="json"),
                     "brain": self.brain,
                     "project_id": self.project_id,
                     "started": time.time(),
                     "aco_url": self.url,
+                    "settings_before": before,  # restored afterwards
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -114,6 +117,8 @@ class Runner:
 
     def _restore(self, before: dict) -> None:
         runtime = before.get("runtime") or {}
+        if before.get("project_id"):
+            self.post(f"/api/projects/{before['project_id']}/use", {})
         self.post(
             "/api/config",
             {
