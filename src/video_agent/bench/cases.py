@@ -28,7 +28,7 @@ limits: {hours: 6}
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
@@ -68,7 +68,17 @@ class Steer(BaseModel):
 class User(BaseModel):
     approvals: str = "approve"
     answer: str = "Your call — go ahead."
-    pick: int = 1
+    # how candidates are reviewed: a number = always take that one (a fixed baseline);
+    # "judge" = the online judge looks at them like a demanding user: picks the best one if it
+    # scores >= accept, else rejects all with a concrete note, at most max_rejects times per item
+    pick: int | Literal["judge"] = 1
+    accept: int = 3
+    max_rejects: int = 2
+    # what the user wants from candidates (default: the brief)
+    criteria: str = ""
+    # scripted rejections: the first reviews are rejected with these notes, in order (tests the
+    # feedback loop the same way every run)
+    reject_first: list[str] = []
     steer: list[Steer] = []
 
 

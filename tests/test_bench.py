@@ -158,6 +158,12 @@ class StubRunner(Runner):
         self.dir = tmp_path
         self.t0 = time.time()
         self.fired, self.answered, self.posts = set(), set(), []
+        self.decided, self.rejects, self.scripted = set(), {}, 0
+
+        class Cfg:
+            claude_cmd = "claude"
+
+        self.cfg = Cfg()
 
     def post(self, path, body):
         self.posts.append((path, body))
@@ -203,3 +209,70 @@ def test_scripted_user_answers_and_steers(tmp_path, make_orch, fake):
     studio.store.update(t["id"], kind="video", outputs=[{"file": "v.mp4", "kind": "video"}])
     r._steer()
     assert r.posts[-1] == ("/api/chat", {"text": r.case.user.steer[0].say})
+
+
+def review_setup(tmp_path, make_orch, fake, **user):
+    studio = Studio(make_orch(fake), round_size=2)
+    pid = studio.new_project("p")["id"]
+    run = studio.store.create_run(pid, None, "web", "x")
+    rnd = studio.start_round("flux2-t2i", {"prompt": "x"}, 2, None, "cast", project_id=pid)
+    for t in studio.store.round_tasks(rnd["id"]):
+        d = studio.store.task_dir(t["id"])
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "a.png").write_bytes(b"png")
+        studio.store.update(t["id"], state="review", outputs=[{"file": "a.png", "kind": "image"}])
+    studio.store.update_round(rnd["id"], state="review")
+    case = cases.load("s12-casting-appeal")
+    case = case.model_copy(update={"user": case.user.model_copy(update=user)})
+    return studio, pid, run, rnd, StubRunner(case, studio.store, pid, tmp_path)
+
+
+def test_judge_review_rejects_then_must_pick(tmp_path, make_orch, fake, monkeypatch):
+    from video_agent.bench import judge
+
+    calls = []
+
+    def fake_pick(criteria, cands, workdir, accept=3, must_pick=False, **kw):
+        calls.append(must_pick)
+        if must_pick:
+            return {"pick": 2, "scores": [{"idx": 2, "score": 3}]}
+        return {"pick": None, "reject_note": "faces too round", "scores": [{"idx": 1, "score": 2}]}
+
+    monkeypatch.setattr(judge, "pick", fake_pick)
+    _studio, _pid, _run, rnd, r = review_setup(tmp_path, make_orch, fake, pick="judge", max_rejects=1)
+    d1 = r.decide(rnd)
+    assert d1["action"] == "reject" and d1["note"] == "faces too round"
+    d2 = r.decide(rnd)  # rejected once already: the judge must pick now
+    assert d2 == {**d2, "action": "pick", "idx": 2} and calls == [False, True]
+
+
+def test_agent_question_is_answered_by_reviewing_the_round(tmp_path, make_orch, fake, monkeypatch):
+    from video_agent.bench import judge
+
+    monkeypatch.setattr(
+        judge,
+        "pick",
+        lambda *a, **k: {"pick": 2, "scores": [{"idx": 2, "score": 4, "why": "sharp jaw"}]},
+    )
+    studio, _pid, run, rnd, r = review_setup(tmp_path, make_orch, fake, pick="judge")
+    studio.store.add_agent_msg(
+        run["id"],
+        "tool",
+        None,
+        tool_call_id="q1",
+        name="ask_user",
+        status="pending",
+        kind="user",
+        key=f"ask:{run['id']}",
+    )
+    r._answer_pending()
+    assert r.posts[-1] == ("/api/chat", {"text": "Take #2. sharp jaw"})
+    assert rnd["id"] in r.decided
+
+
+def test_scripted_rejection_comes_first(tmp_path, make_orch, fake):
+    _studio, _pid, _run, rnd, r = review_setup(
+        tmp_path, make_orch, fake, pick=1, reject_first=["make her look older"]
+    )
+    assert r.decide(rnd)["note"] == "make her look older"
+    assert r.decide(rnd) == {**r.decide(rnd), "action": "pick"}  # then the fixed rule

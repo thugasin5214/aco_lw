@@ -30,8 +30,22 @@ SETTLE_S = 60.0  # nothing left to do for this long after the last run ended →
 
 
 class Runner:
-    def __init__(self, case: Case, brain: str = "local", base_url: str | None = None):
+    def __init__(
+        self,
+        case: Case,
+        brain: str = "local",
+        base_url: str | None = None,
+        pick: str | None = None,
+    ):
         self.cfg = load_config()
+        if pick:  # override the case's review mode (e.g. --pick judge)
+            case = case.model_copy(
+                update={
+                    "user": case.user.model_copy(
+                        update={"pick": pick if pick == "judge" else int(pick)}
+                    )
+                }
+            )
         self.case, self.brain = case, brain
         self.url = base_url or f"http://127.0.0.1:{self.cfg.web_port}"
         self.api = httpx.Client(base_url=self.url, timeout=60)
@@ -42,7 +56,10 @@ class Runner:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.t0 = 0.0
         self.fired: set[int] = set()
-        self.answered: set[int] = set()
+        self.answered: set = set()
+        self.decided: set[str] = set()  # rounds the user has reviewed
+        self.rejects: dict[str, int] = {}  # per item: how often the user rejected it
+        self.scripted = 0  # scripted rejections used
 
     # ---- timeline ----
     def event(self, kind: str, **data) -> None:
@@ -132,19 +149,142 @@ class Runner:
         return done
 
     # ---- the scripted user ----
+    def _candidates(self, rnd: dict) -> list[tuple[int, Path]]:
+        """One image per successful candidate (videos: 3 frames side by side)."""
+        from . import frames
+
+        out = []
+        for t in self.store.round_tasks(rnd["id"]):
+            o = next(iter(t["outputs"] or []), None)
+            if o is None:
+                continue
+            f = self.store.task_dir(t["id"]) / o["file"]
+            if o["kind"] == "video":
+                shots = frames.sample(f, self.dir / "review" / rnd["id"], 3)
+                f = frames.contact_sheet(shots, self.dir / "review" / f"{t['id']}.jpg", cols=3)
+            if f and f.exists():
+                out.append((t["idx"], f))
+        return out
+
+    def _item(self, rnd: dict) -> str:
+        art = self.store.artifact_by_round(rnd["id"])
+        return f"{art['stage']}/{art['key']}" if art else (rnd["title"] or rnd["template"])
+
+    def decide(self, rnd: dict, proposed: int | None = None) -> dict:
+        """What the user does with a round of candidates: {"action": pick|reject, "idx", "note"}.
+        Scripted rejections first, then the fixed pick or the judge."""
+        u = self.case.user
+        cands = self._candidates(rnd)
+        if not cands:
+            return {"action": "none"}
+        item = self._item(rnd)
+        n = self.rejects.get(item, 0)
+        if self.scripted < len(u.reject_first):
+            note = u.reject_first[self.scripted]
+            self.scripted += 1
+            self.rejects[item] = n + 1
+            return {"action": "reject", "note": note, "by": "script", "item": item}
+        if u.pick != "judge":
+            ids = [i for i, _ in cands]
+            idx = proposed if proposed in ids else ids[min(int(u.pick), len(ids)) - 1]
+            return {"action": "pick", "idx": idx, "by": "rule", "item": item}
+        from .judge import pick
+
+        v = pick(
+            u.criteria or self.case.brief,
+            cands,
+            self.dir / "review" / f"judge-{rnd['id']}",
+            accept=u.accept,
+            must_pick=n >= u.max_rejects,
+            claude_cmd=self.cfg.claude_cmd,
+        )
+        base = {"by": "judge", "item": item, "scores": v.get("scores"), "error": v.get("error")}
+        if v.get("pick") is not None:
+            return {**base, "action": "pick", "idx": v["pick"]}
+        if v.get("error"):  # the judge failed: do not block the run
+            return {**base, "action": "pick", "idx": proposed or cands[0][0]}
+        self.rejects[item] = n + 1
+        return {**base, "action": "reject", "note": v.get("reject_note") or "None of these work."}
+
+    def _open_review_round(self) -> dict | None:
+        """The newest round of this project waiting for review that nobody decided yet."""
+        rows = [
+            r for r in self.store.rounds(self.project_id, "review") if r["id"] not in self.decided
+        ]
+        return max(rows, key=lambda r: r["created"]) if rows else None
+
+    def _tell_agent(self, rnd: dict, d: dict, why: str) -> None:
+        """Agent-owned round: the decision goes to the agent as the user's words."""
+        self.decided.add(rnd["id"])
+        self.event("decision", round=rnd["id"], **{k: v for k, v in d.items() if v is not None})
+        if d["action"] == "pick":
+            self.post(f"/api/rounds/{rnd['id']}/select", {"idx": d["idx"]})
+        elif d["action"] == "reject":
+            self.say(f"None of these work for me: {d['note']} Make new ones.", why)
+
     def _answer_pending(self) -> None:
         for m in self.store.pending_tool_msgs():
             run = self.store.get_run(m["run_id"])
             if run is None or run["project_id"] != self.project_id or m["id"] in self.answered:
                 continue
             kind = m["meta"].get("kind")
-            if kind == "approval":
+            info = m["meta"].get("info") or {}
+            if kind == "approval" and info.get("round_id"):
+                # the agent proposes a pick: the user reviews the round itself
+                self.answered.add(m["id"])
+                rnd = self.store.get_round(info["round_id"])
+                args = (m["meta"].get("on_approve") or {}).get("args") or {}
+                d = self.decide(rnd, args.get("idx"))
+                if d["action"] == "pick" and d["idx"] == args.get("idx"):
+                    self.decided.add(rnd["id"])
+                    self.event(
+                        "decision", round=rnd["id"], **{k: v for k, v in d.items() if v is not None}
+                    )
+                    self.post("/api/action", {"data": f"a:{m['id']}:yes"})
+                else:
+                    self._tell_agent(rnd, d, "review of the agent's proposal")
+            elif kind == "approval":
                 self.answered.add(m["id"])
                 yes = self.case.user.approvals == "approve" and m["meta"].get("bypassable", True)
                 self.event("approval", msg=m["id"], approved=yes, tool=m["name"])
                 self.post("/api/action", {"data": f"a:{m['id']}:{'yes' if yes else 'no'}"})
             elif kind == "user":
                 self.answered.add(m["id"])
+                rnd = self._open_review_round()
+                u = self.case.user
+                reviewing = u.pick == "judge" or self.scripted < len(u.reject_first)
+                if reviewing and rnd is not None and not self.store.artifact_by_round(rnd["id"]):
+                    # most likely "which one?": answer by reviewing that round
+                    d = self.decide(rnd)
+                    if d["action"] == "pick":
+                        self.decided.add(rnd["id"])
+                        self.event(
+                            "decision",
+                            round=rnd["id"],
+                            **{k: v for k, v in d.items() if v is not None},
+                        )
+                        why = next(
+                            (
+                                s.get("why")
+                                for s in d.get("scores") or []
+                                if s.get("idx") == d["idx"]
+                            ),
+                            "",
+                        )
+                        self.say(f"Take #{d['idx']}. {why or ''}".strip(), f"answer to {m['name']}")
+                        continue
+                    if d["action"] == "reject":
+                        self.decided.add(rnd["id"])
+                        self.event(
+                            "decision",
+                            round=rnd["id"],
+                            **{k: v for k, v in d.items() if v is not None},
+                        )
+                        self.say(
+                            f"None of these work for me: {d['note']} Make new ones.",
+                            f"answer to {m['name']}",
+                        )
+                        continue
                 self.say(self.case.user.answer, f"answer to {m['name']}")
         # production stages waiting for review: approve (the scripted user accepts the plan)
         for p in self.store.productions(self.project_id):
@@ -160,18 +300,23 @@ class Runner:
                     f"/api/productions/{p['id']}/review",
                     {"stage": a["stage"], "action": action, "key": a["key"]},
                 )
-        # rounds waiting for a pick that no agent is handling (production renders)
+        # production rounds waiting for a pick (no agent is handling them): review them
         busy = any(r["status"] not in TERMINAL for r in self.runs())
         if not busy:
             for r in self.store.rounds(self.project_id, "review"):
-                if r["id"] in self.answered or not self.store.artifact_by_round(r["id"]):
+                if r["id"] in self.decided or not self.store.artifact_by_round(r["id"]):
                     continue
-                ok = [t for t in self.store.round_tasks(r["id"]) if t["outputs"]]
-                if ok:
-                    self.answered.add(r["id"])
-                    idx = ok[min(self.case.user.pick, len(ok)) - 1]["idx"]
-                    self.event("pick", round=r["id"], idx=idx)
-                    self.post(f"/api/rounds/{r['id']}/select", {"idx": idx})
+                d = self.decide(r)
+                if d["action"] == "none":
+                    continue
+                self.decided.add(r["id"])
+                self.event(
+                    "decision", round=r["id"], **{k: v for k, v in d.items() if v is not None}
+                )
+                if d["action"] == "pick":
+                    self.post(f"/api/rounds/{r['id']}/select", {"idx": d["idx"]})
+                else:  # workflow mode: the production re-renders from the note
+                    self.post(f"/api/rounds/{r['id']}/reject", {"note": d["note"]})
 
     def _steer(self) -> None:
         reached = self._milestones()

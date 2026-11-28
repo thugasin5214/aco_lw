@@ -211,6 +211,34 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
             }
         )
 
+    # ---- the user's reviews (judge / scripted / fixed rule) ----
+    decisions = [e for e in timeline if e["kind"] == "decision"]
+    per_item: dict[str, list[str]] = {}
+    for d in decisions:
+        per_item.setdefault(d.get("item") or "?", []).append(d["action"])
+    picked_scores = []
+    for d in decisions:
+        if d["action"] == "pick":
+            s = next(
+                (x.get("score") for x in d.get("scores") or [] if x.get("idx") == d.get("idx")),
+                None,
+            )
+            if s is not None:
+                picked_scores.append(s)
+    review = {
+        "decisions": len(decisions),
+        "rejects": sum(d["action"] == "reject" for d in decisions),
+        "by": sorted({d.get("by") or "?" for d in decisions}),
+        # rounds an item needed until the user took one (1 = first round accepted)
+        "rounds_to_accept": {
+            k: (v.index("pick") + 1 if "pick" in v else None) for k, v in per_item.items()
+        },
+        "picked_scores": picked_scores,
+        "mean_picked_score": round(sum(picked_scores) / len(picked_scores), 2)
+        if picked_scores
+        else None,
+    }
+
     final_reply = next(
         (
             m["content"]
@@ -266,6 +294,7 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
             "expected_hit": hit,
         },
         "steering": steer,
+        "review": review,
         "final_reply": final_reply[:4000],
         "delivered": exp.get("episodes") or [],
     }
