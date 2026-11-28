@@ -385,15 +385,21 @@ def bench_import() -> None:
 @bench_app.command("run")
 def bench_run(
     case: str,
-    brain: Annotated[str, typer.Option(help="local | claude_code | codex | anthropic | ...")] = "local",
+    brain: Annotated[
+        str, typer.Option(help="local | claude_code | codex | anthropic | ...")
+    ] = "local",
     score: Annotated[bool, typer.Option(help="score right after the run")] = True,
     vahbench: Annotated[bool, typer.Option(help="also run the VAHBench evaluator")] = False,
+    pick: Annotated[
+        str | None,
+        typer.Option(help="review mode: judge, or a candidate number (overrides the case)"),
+    ] = None,
 ) -> None:
     """Run one case against the running daemon (it must be up), playing the user."""
     from .bench.cases import load as load_case
     from .bench.runner import Runner
 
-    run_dir = Runner(load_case(case, _bench_cases_dir()), brain).run()
+    run_dir = Runner(load_case(case, _bench_cases_dir()), brain, pick=pick).run()
     typer.echo(f"run: {run_dir}")
     if score:
         bench_score(run_dir.name, vahbench=vahbench)

@@ -145,3 +145,79 @@ def judge(
         return {"error": str(e), "raw": (obj.get("result") or "")[:1000]}
     out["judge"] = {"via": "claude_code", "model": model, "cost_usd": obj.get("total_cost_usd")}
     return out
+
+
+PICK_PROMPT = """You are the user reviewing candidates in a film production. Be demanding but fair.
+
+## What I want
+{criteria}
+
+## Candidates (one image per candidate; videos show 3 frames side by side)
+{cands}
+
+Read every candidate file, score each 1–5 against what I want (3 = usable, 5 = exactly it), then decide:
+- pick the best one if its score is at least {accept}; otherwise
+- reject them all and write one short note the producer can act on (what to change, concretely).
+{forced}
+Reply with only this JSON:
+{{"scores": [{{"idx": n, "score": n, "why": "..."}}], "pick": n or null, "reject_note": "..." or null}}
+"""
+
+
+def pick(
+    criteria: str,
+    candidates: list[tuple[int, Path]],
+    workdir: Path,
+    accept: int = 3,
+    must_pick: bool = False,
+    claude_cmd: str = "claude",
+    model: str | None = None,
+    timeout_s: int = 600,
+) -> dict:
+    """The judge as the reviewing user: pick a candidate or reject all with an actionable note."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    names = []
+    for idx, p in candidates:
+        dst = workdir / f"candidate_{idx}{p.suffix}"
+        shutil.copy2(p, dst)
+        names.append(f"- #{idx}: {dst.name}")
+    prompt = PICK_PROMPT.format(
+        criteria=criteria.strip(),
+        cands="\n".join(names),
+        accept=accept,
+        forced="You must pick one this time (no more retries are allowed)." if must_pick else "",
+    )
+    cmd = [
+        claude_cmd,
+        "-p",
+        "--output-format",
+        "json",
+        "--tools",
+        "Read",
+        "--allowedTools",
+        "Read",
+        "--no-session-persistence",
+    ]
+    if model:
+        cmd += ["--model", model]
+    proc = subprocess.run(
+        cmd,
+        input=prompt,
+        text=True,
+        capture_output=True,
+        cwd=workdir,
+        check=False,
+        timeout=timeout_s,
+    )
+    try:
+        obj = json.loads(proc.stdout)
+        out = _extract_json(obj.get("result") or "")
+    except (json.JSONDecodeError, ValueError) as e:
+        return {"error": f"judge failed: {e}; {proc.stderr[-300:]}"}
+    valid = {i for i, _ in candidates}
+    if out.get("pick") not in valid:
+        out["pick"] = None
+    if must_pick and out["pick"] is None and out.get("scores"):
+        best = max(out["scores"], key=lambda s: s.get("score") or 0)
+        out["pick"] = best.get("idx") if best.get("idx") in valid else min(valid)
+    return out
