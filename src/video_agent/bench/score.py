@@ -57,7 +57,8 @@ def score(
     store = Store(cfg.db_path, cfg.jobs_dir)
     info = json.loads((run_dir / "run.json").read_text())
     case = info["case"]
-    export_root = cfg.data_dir / "bench" / "export"
+    # one folder per run (VAHBench reads the levels above harness/model as a group label)
+    export_root = cfg.data_dir / "bench" / "export" / run_dir.name
     dest = exporter.export(run_dir, store, export_root)
     m = metrics.collect(run_dir, store, _lora_bases(cfg))
     episodes = m["delivered"]
