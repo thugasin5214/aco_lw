@@ -46,7 +46,14 @@ def score(
     use_faces: bool = True,
     use_vahbench: bool = False,
     judge_model: str | None = None,
+    keep_judge: bool = False,
 ) -> dict:
+    """keep_judge: reuse the judge result of an earlier score.json (re-scoring the rest only)."""
+    old = (
+        json.loads((run_dir / "score.json").read_text())
+        if (run_dir / "score.json").exists()
+        else {}
+    )
     store = Store(cfg.db_path, cfg.jobs_dir)
     info = json.loads((run_dir / "run.json").read_text())
     case = info["case"]
@@ -76,7 +83,9 @@ def score(
         except ImportError as e:
             m["faces"] = {"error": f"insightface not installed (uv sync --extra bench): {e}"}
 
-    if use_judge:
+    if keep_judge and old.get("judge"):
+        m["judge"] = old["judge"]
+    elif use_judge:
         from .judge import judge
 
         steers = [
