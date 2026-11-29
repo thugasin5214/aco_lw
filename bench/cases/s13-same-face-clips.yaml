@@ -1,0 +1,27 @@
+# Identity across several short clips from one fixed casting image: the same person for every
+# brain (reproducible), fast sampling, low resolution — consistency and agent behaviour, not polish.
+id: s13-same-face-clips
+title: Same face, four clips
+brief: |
+  Here is the casting image of our female lead (attached). Make four short vertical (9:16) clips of
+  her, about 4 seconds each, low resolution is fine — this is a consistency test, not the final:
+  1) she walks toward the camera through a misty bamboo forest;
+  2) she turns her head from profile to the camera and smiles;
+  3) a close-up: she looks up as petals fall;
+  4) she laughs, covering her mouth with her sleeve.
+  She must be recognisably the same person in all four (face, hair, jade hairpin, robes).
+  Check each clip yourself before moving on; redo a clip whose face drifts.
+  Deliver the four clips as four files, in this order.
+target: {episodes: 4, seconds_per_episode: 4, aspect_ratio: "9:16"}
+characters:
+  - {name: princess, reference: data/bench/refs/xianxia-princess.png, attach: true}
+expect:
+  must_keep:
+    - the same woman in all four clips (face, hair, jade hairpin, robes)
+    - she walks toward the camera in a bamboo forest
+    - she turns from profile to camera and smiles
+    - a close-up looking up as petals fall
+    - she laughs behind her sleeve
+  judge: [appeal]
+sampling: draft
+limits: {hours: 3}

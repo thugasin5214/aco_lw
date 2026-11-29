@@ -115,7 +115,17 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
     for prod in store.productions(pid):
         for a in store.artifacts(prod["id"]):
             llm_s += float(((a["meta"] or {}).get("llm") or {}).get("seconds") or 0)
-    exec_s = {t["id"]: float((t["metrics"] or {}).get("exec_s") or 0) for t in tasks}
+    def _exec(t: dict) -> float:
+        m = t["metrics"] or {}
+        if m.get("exec_s"):
+            return float(m["exec_s"])
+        # renders FreeVideo runs itself (freevideo-ref / takes) report no exec time: use the time
+        # from submission to the result (includes queueing; an upper bound)
+        if t["outputs"] and t.get("updated") and t.get("created"):
+            return max(0.0, float(t["updated"]) - float(t["created"]))
+        return 0.0
+
+    exec_s = {t["id"]: _exec(t) for t in tasks}
     gate_wait = sum(
         float(((t["metrics"] or {}).get("gate") or {}).get("waited_s") or 0) for t in tasks
     )

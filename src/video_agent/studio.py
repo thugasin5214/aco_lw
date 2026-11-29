@@ -434,8 +434,17 @@ class Studio:
         allow_unverified: bool = False,
         parent_task: str | None = None,
         priority: int | None = None,
+        sampling: str | None = None,
     ) -> dict:
         t = self.orch.registry.template(template)
+        # sampling profile (draft / preview / standard): its slot values go under your own
+        # parameters; the default comes from the runtime setting (e.g. a bench run sets draft)
+        profile = sampling or self.store.get_kv("default_sampling") or "standard"
+        if t.sampling and profile not in t.sampling:
+            raise StudioError(
+                f"{t.name}: no sampling profile {profile}; choose {', '.join(t.sampling)}"
+            )
+        params = {**(t.sampling.get(profile) or {}), **params}
         pid = project_id or self.current_project()["id"]
         # started by you → interactive; started by the agent itself → 1; trials and other background
         # → 0

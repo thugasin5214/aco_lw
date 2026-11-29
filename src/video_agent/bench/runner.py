@@ -36,6 +36,7 @@ class Runner:
         brain: str = "local",
         base_url: str | None = None,
         pick: str | None = None,
+        sampling: str | None = None,
     ):
         self.cfg = load_config()
         if pick:  # override the case's review mode (e.g. --pick judge)
@@ -47,6 +48,8 @@ class Runner:
                 }
             )
         self.case, self.brain = case, brain
+        # default sampling profile for the run's renders (the agent may still choose its own)
+        self.sampling = sampling or case.sampling
         self.url = base_url or f"http://127.0.0.1:{self.cfg.web_port}"
         self.api = httpx.Client(base_url=self.url, timeout=60)
         self.store = Store(self.cfg.db_path, self.cfg.jobs_dir)
@@ -79,6 +82,25 @@ class Runner:
         self.post("/api/chat", {"text": text})
 
     # ---- setup / teardown ----
+    def _attachments(self) -> list[str]:
+        """Upload the case's fixed casting images (attach: true) and return their upload ids."""
+        from ..config import ROOT
+
+        ids = []
+        for c in self.case.characters:
+            if not (c.attach and c.reference):
+                continue
+            p = Path(c.reference).expanduser()
+            p = p if p.is_absolute() else ROOT / p
+            r = self.api.post(
+                "/api/upload", params={"name": f"{c.name}{p.suffix}"}, content=p.read_bytes()
+            )
+            if r.status_code < 400:
+                ids.append(r.json()["id"])
+            else:
+                self.event("api_error", path="/api/upload", status=r.status_code, body=r.text[:200])
+        return ids
+
     def _setup(self) -> dict:
         got = self.api.get("/api/config").json()
         before = {
@@ -96,7 +118,11 @@ class Runner:
             "/api/config",
             {
                 "values": {"allow_online": self.brain != "local"},
-                "runtime": {"agent_brain": self.brain, "permission_mode": "bypass"},
+                "runtime": {
+                    "agent_brain": self.brain,
+                    "permission_mode": "bypass",
+                    "default_sampling": self.sampling,
+                },
             },
         )
         (self.dir / "run.json").write_text(
@@ -104,6 +130,7 @@ class Runner:
                 {
                     "case": self.case.model_dump(mode="json"),
                     "brain": self.brain,
+                    "sampling": self.sampling,
                     "project_id": self.project_id,
                     "started": time.time(),
                     "aco_url": self.url,
@@ -124,7 +151,9 @@ class Runner:
             {
                 "values": {"allow_online": bool(before.get("allow_online"))},
                 "runtime": {
-                    k: runtime[k] for k in ("agent_brain", "permission_mode") if runtime.get(k)
+                    k: runtime[k]
+                    for k in ("agent_brain", "permission_mode", "default_sampling")
+                    if runtime.get(k)
                 },
             },
         )
@@ -361,7 +390,12 @@ class Runner:
         limit = self.case.limits.hours * 3600
         idle_since: float | None = None
         try:
-            self.say(self.case.brief.strip() + self.case.delivery_note(), "brief")
+            ups = self._attachments()
+            self.event("user", text=self.case.brief.strip(), why="brief", attachments=ups)
+            self.post(
+                "/api/chat",
+                {"text": self.case.brief.strip() + self.case.delivery_note(), "attachments": ups},
+            )
             while True:
                 time.sleep(POLL_S)
                 self._answer_pending()
