@@ -18,8 +18,11 @@ from pathlib import Path
 
 AXES = {
     "fidelity": "follows the brief and the user's later requests (story, characters, events, length)",
-    "consistency": "the same characters look the same across shots and episodes (face, hair, "
-    "clothes), places stay the same place",
+    "consistency": "each character is recognisably the SAME PERSON as their casting reference "
+    "image (face shape, features, age — not just the same hair and costume) and stays that person "
+    "across frames, shots and episodes; places stay the same place. If no reference is given, "
+    "judge across shots only, and say how much evidence there was: a character seen in only one "
+    "short shot with no reference cannot score above 3",
     "plausibility": "bodies, motion and physics are believable; no melting faces, extra limbs, "
     "objects passing through each other",
     "quality": "image quality: sharp, not blurry or noisy, stable exposure, no artefacts",
@@ -51,6 +54,9 @@ PROMPT = """You are a strict film-production judge for an automated benchmark. S
 
 Each episode has a contact sheet (frames in time order, left to right, top to bottom) in this folder. Read every sheet before scoring:
 {sheets}
+
+## Casting references (who each character must be)
+{refs}
 
 ## The agent's final report to the user
 {report}
@@ -84,8 +90,15 @@ def judge(
     claude_cmd: str = "claude",
     model: str | None = None,
     timeout_s: int = 900,
+    references: dict[str, Path] | None = None,
 ) -> dict:
     workdir.mkdir(parents=True, exist_ok=True)
+    ref_lines = []
+    for i, (name, p) in enumerate((references or {}).items(), 1):
+        if p and Path(p).is_file():
+            dst = workdir / f"reference_{i}{Path(p).suffix}"
+            shutil.copy2(p, dst)
+            ref_lines.append(f"- {name}: {dst.name}")
     local = []
     for s in sheets:
         dst = workdir / s.name
@@ -102,6 +115,7 @@ def judge(
         )
         or "(nothing was delivered)",
         sheets="\n".join(f"- {n}" for n in local) or "(none)",
+        refs="\n".join(ref_lines) or "(none given)",
         report=(report or "(no final report)")[:4000],
         axes="\n".join(
             f"- {k}: {v}"
