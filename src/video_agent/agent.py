@@ -1110,6 +1110,7 @@ def command_rule(cmd: str) -> str | None:
 
 def general_tools(rt: AgentRuntime) -> list[Tool]:
     """Generic tools (see toolbox.py): slow ones go to the background tool queue; commands need your approval first."""
+    from .document_tools import current_time
     from .toolbox import blocked
 
     S, I = {"type": "string"}, {"type": "integer"}
@@ -1122,7 +1123,20 @@ def general_tools(rt: AgentRuntime) -> list[Tool]:
         return Pending("event", key, start=lambda: tb().jobs.start(key, fn))
 
     def web_fetch(ctx, a):
+        if not rt.policies.data.get("execution", {}).get("network", False):
+            return Done({"error": "network access is disabled by execution policy"})
         return job(ctx, lambda: tb().web_fetch(ctx["run_id"], a["url"], a.get("max_chars") or 0))
+
+    def download_document(ctx, a):
+        if not rt.policies.data.get("execution", {}).get("network", False):
+            return Done({"error": "network access is disabled by execution policy"})
+        return job(ctx, lambda: tb().download_document(ctx["run_id"], a["url"], a["path"]))
+
+    def inspect_pdf(ctx, a):
+        return job(ctx, lambda: tb().inspect_pdf(ctx["run_id"], a["path"], a.get("max_pages", 5)))
+
+    def fill_pdf(ctx, a):
+        return job(ctx, lambda: tb().fill_pdf(ctx["run_id"], a["path"], a["output"], a["fields"]))
 
     def run_command(ctx, a):
         cmd = a["command"].strip()
@@ -1243,10 +1257,57 @@ def general_tools(rt: AgentRuntime) -> list[Tool]:
 
     return [
         Tool(
+            "get_current_time",
+            "Authoritative server UTC/local date and time. Use tool timestamps for retrieval dates; never infer them from conversation order.",
+            _obj({}),
+            "read",
+            lambda ctx, a: Done(current_time()),
+        ),
+        Tool(
+            "make_directory",
+            "Create a directory only inside this run's workspace; no shell approval needed.",
+            _obj({"path": S}, ["path"]),
+            "act",
+            lambda ctx, a: Done(tb().make_directory(ctx["run_id"], a["path"])),
+        ),
+        Tool(
+            "search_file",
+            "Search a readable local text file for a literal query, returning matching line numbers. Use instead of grep via shell.",
+            _obj({"path": S, "query": S, "max_matches": I}, ["path", "query"]),
+            "read",
+            lambda ctx, a: Done(
+                tb().search_file(ctx["run_id"], a["path"], a["query"], a.get("max_matches", 50))
+            ),
+        ),
+        Tool(
+            "download_document",
+            "GET an original PDF from official Canada/IRCC/Federal Court/Justice HTTPS domains into this run's workspace. No query/fragment, credentials, arbitrary host or upload. All redirects checked; returns SHA256 and actual retrieval timestamp with provenance sidecar. No shell approval needed.",
+            _obj({"url": S, "path": S}, ["url", "path"]),
+            "wait",
+            download_document,
+        ),
+        Tool(
+            "inspect_pdf",
+            "Read local PDF text and AcroForm fields/options, detect XFA/encryption; no shell approval needed. Does not execute XFA or perform official/barcode validation.",
+            _obj({"path": S, "max_pages": I}, ["path"]),
+            "wait",
+            inspect_pdf,
+        ),
+        Tool(
+            "fill_pdf",
+            "Fill exact AcroForm text/choice/checkbox fields into a separate local PDF and verify values by rereading. Refuses XFA, unknown/read-only/signature fields and unsupported buttons. Not visual, official or barcode validation; no shell approval needed.",
+            _obj(
+                {"path": S, "output": S, "fields": {"type": "object", "additionalProperties": S}},
+                ["path", "output", "fields"],
+            ),
+            "wait",
+            fill_pdf,
+        ),
+        Tool(
             "web_fetch",
             "Read a web page as text (no login, no JavaScript). Runs in the background; you get "
             "the text when it is done. For logged-in sites (Xiaohongshu, X, ...) or downloads, "
-            "use a skill (e.g. agent-reach) with run_command.",
+            "use download_document for official PDFs; other downloads still need an approved command.",
             _obj({"url": S, "max_chars": I}, ["url"]),
             "wait",
             web_fetch,
@@ -1460,6 +1521,17 @@ class AgentRuntime:
         # agent rules + the same template docs, project memory and session summary as the planner
         # (stable prefix)
         rules = load_rules("agent_rules.md", self.studio.orch.cfg.data_dir)
+        from .document_tools import current_time
+
+        clock = current_time()
+        rules += (
+            "\n\n## Trusted clock\nCurrent server-local date: "
+            + clock["date_local"]
+            + "; UTC date: "
+            + clock["date_utc"]
+            + ". Use get_current_time for exact time and web_fetch/download_document retrieved_at "
+            "for source retrieval dates. Do not advance the date when the user sends another message."
+        )
         skills = self.toolbox.skills_index()
         if skills:
             rules += "\n\n## Skills (load_skill before a task one covers)\n" + skills
@@ -1981,9 +2053,16 @@ class AgentRuntime:
 
     def _tool_done(self, run: dict, call: dict, args: dict, result: dict) -> None:
         text = json.dumps(result, ensure_ascii=False)
-        # overly long results are truncated before handing back; the full text stays in meta
+        # Keep a valid JSON envelope and a retrievable copy instead of slicing JSON mid-string.
         if len(text) > MAX_RESULT_CHARS:
-            text = text[:MAX_RESULT_CHARS] + "…(truncated)"
+            path = self.toolbox.writable(run["id"], f"tool-result-{uuid.uuid4().hex}.json")
+            path.write_text(json.dumps(result, ensure_ascii=False, indent=2))
+            text = json.dumps(
+                {"truncated": True, "result_path": str(path),
+                 "chars": len(text), "preview": text[:MAX_RESULT_CHARS // 4],
+                 "note": "Full result preserved. Use read_file with small offset/limit or search_file."},
+                ensure_ascii=False,
+            )
         self.store.add_agent_msg(
             run["id"], "tool", text, tool_call_id=call["id"], name=call["name"], full=result
         )
