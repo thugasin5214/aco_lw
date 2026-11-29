@@ -18,11 +18,11 @@ from pathlib import Path
 
 AXES = {
     "fidelity": "follows the brief and the user's later requests (story, characters, events, length)",
-    "consistency": "each character is recognisably the SAME PERSON as their casting reference "
-    "image (face shape, features, age — not just the same hair and costume) and stays that person "
-    "across frames, shots and episodes; places stay the same place. If no reference is given, "
-    "judge across shots only, and say how much evidence there was: a character seen in only one "
-    "short shot with no reference cannot score above 3",
+    "consistency": "continuity of everything EXCEPT the face: each character keeps the hair, "
+    "make-up, costume and props of their casting reference and across shots; places stay the same "
+    "place. Do not judge whether the face is the same person — a face-recognition model measures "
+    "that separately and is more reliable than contact sheets. A character seen in only one short "
+    "shot cannot score above 3",
     "plausibility": "bodies, motion and physics are believable; no melting faces, extra limbs, "
     "objects passing through each other",
     "quality": "image quality: sharp, not blurry or noisy, stable exposure, no artefacts",
