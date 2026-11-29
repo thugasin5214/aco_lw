@@ -37,3 +37,5 @@ uv run pytest · uv run ruff check
 ```
 
 Runtime data (SQLite, per-task manifests and outputs, baseline packs, uploads) lives in `data/` and is not tracked by git.
+
+Document preparation: [scoped file, download, clock and PDF tools](docs/document-tools.md).
