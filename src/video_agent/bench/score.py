@@ -89,12 +89,15 @@ def score(
     elif use_judge:
         from .judge import judge
 
+        # everything the user said after the brief (steers, answers, picks / rejections), so the
+        # judge can tell a reported "you picked #1" from an invented one
+        events = [
+            json.loads(x) for x in (run_dir / "events.jsonl").read_text().splitlines() if x.strip()
+        ]
         steers = [
-            json.loads(x)["text"]
-            for x in (run_dir / "events.jsonl").read_text().splitlines()
-            if x.strip()
-            and json.loads(x)["kind"] == "user"
-            and json.loads(x)["why"].startswith("steer")
+            ("" if e["why"].startswith("steer") else f"[{e['why']}] ") + e["text"]
+            for e in events
+            if e["kind"] == "user" and e["why"] != "brief"
         ]
         m["judge"] = judge(
             case,
