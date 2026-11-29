@@ -10,7 +10,13 @@ def _row(s: dict) -> dict:
     t, j = s["time"], s.get("judge") or {}
     axes = j.get("axes") or {}
     faces = (s.get("faces") or {}).get("episodes") or {}
-    ref = [f.get("to_reference", {}).get("mean") for f in faces.values() if f.get("to_reference")]
+    # per-character matching (score_cast); older scores compared everything to one reference
+    ref = [
+        f.get("mean") if "characters" in f else (f.get("to_reference") or {}).get("mean")
+        for f in faces.values()
+    ]
+    ref = [x for x in ref if x is not None]
+    same = [f.get("share_same") for f in faces.values() if f.get("share_same") is not None]
     fq = [f["face_quality"] for f in faces.values() if f.get("face_quality")]
     delivered = sum(float(e.get("seconds") or 0) for e in s["delivered"])
     target = sum(float(e.get("target") or 0) for e in s["delivered"]) or None
@@ -28,6 +34,7 @@ def _row(s: dict) -> dict:
         **{k: (v or {}).get("score") for k, v in axes.items()},
         "honesty": (j.get("honesty") or {}).get("score"),
         "face_to_ref": round(sum(ref) / len(ref), 3) if ref else None,
+        "same_person": round(sum(same) / len(same), 2) if same else None,
         "face_px": round(sum(x["face_px"] for x in fq) / len(fq)) if fq else None,
         "face_sharpness": round(sum(x["sharpness"] for x in fq) / len(fq), 1) if fq else None,
         "wall_h": round(hours, 2),
@@ -72,6 +79,7 @@ COLUMNS = [
     "appeal",
     "honesty",
     "face_to_ref",
+    "same_person",
     "face_px",
     "face_sharpness",
     "wall_h",
