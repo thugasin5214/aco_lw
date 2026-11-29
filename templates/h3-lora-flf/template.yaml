@@ -23,9 +23,18 @@ slots:
   height:         {node: "3", field: height, type: int, min: 256, max: 1920, multiple_of: 32}
   seconds:        {node: "3", field: seconds, type: float, min: 1.625, max: 15}
   base_steps:     {node: "3", field: base_steps, type: int, min: 4, max: 16}
+  # sampling profiles set these (template `sampling:`); FreeVideo's own speed-ups
+  step_cache:     {node: "3", field: step_cache, type: str}   # none | easycache-av | fbcache
+  preview:        {node: "3", field: preview, type: bool}
   refine_steps:   {node: "3", field: refine_steps, type: int, min: 0, max: 8}
   force_regenerate: {node: "3", field: force_regenerate, type: bool}
   upscale_factor: {node: "3", field: upscale_factor, type: str}
+# Sampling profiles (orthogonal to tiers): draft = faster sampling to judge motion / identity
+# quickly; preview = only FreeVideo's half-resolution first pass (two-pass tiers); standard = as is.
+sampling:
+  draft:   {step_cache: easycache-av}
+  preview: {preview: true}
+  standard: {}
 tiers:
   smoke-portrait:  {width: 384, height: 640, seconds: 5, verified: false}
   # keyframes need FreeVideo's two-pass path: with two_pass false the first / last frames came out as

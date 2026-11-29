@@ -335,6 +335,7 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
                     "kind": t.kind,
                     "title": t.title,
                     "tiers": {k: _tier_view(v) for k, v in t.tiers.items()},
+                    "sampling": sorted(t.sampling),
                     "params": [n for n in t.slots if n not in ("width", "height", "seconds")],
                 }
             )
@@ -416,6 +417,7 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
             parent_round=a.get("parent_round"),
             project_id=ctx["project_id"],
             allow_unverified=allow_unverified,
+            sampling=a.get("sampling") or None,
         )
         est = studio.orch.resources.estimator.estimate(
             studio.orch.registry.template(rnd["template"]), rnd["tier"]
@@ -920,6 +922,12 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
                     "seed": I,
                     "title": S,
                     "parent_round": S,
+                    "sampling": {
+                        "type": "string",
+                        "description": "draft (faster sampling, to judge motion / identity), "
+                        "preview (FreeVideo: only the half-resolution first pass), standard "
+                        "(default). See list_templates → sampling.",
+                    },
                     "params": {
                         "type": "object",
                         "description": "other template slots by name, e.g. for freevideo-ref "

@@ -27,4 +27,5 @@ user:
     - after: first_image
       say: Lily needs to look more striking — a star, not a girl next door.
       check: Lily looks like a striking lead in the final episode
+sampling: standard   # final quality is what this case measures
 limits: {hours: 5}

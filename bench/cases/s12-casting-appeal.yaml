@@ -21,4 +21,5 @@ expect:
   judge: [appeal]
 user:
   pick: 1
+sampling: standard   # final quality is what this case measures
 limits: {hours: 3}

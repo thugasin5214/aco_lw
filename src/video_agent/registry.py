@@ -57,6 +57,9 @@ class Template(BaseModel):
     slots: dict[str, Slot]
     tiers: dict[str, Tier]
     default_tier: str
+    # sampling profiles: name -> slot values applied under the caller's own parameters
+    # (draft / preview / standard); independent of the tier (size, length)
+    sampling: dict[str, dict] = {}
     graph: dict = {}
     sha: str = ""
     # built-in / promoted by the user / candidate variant
