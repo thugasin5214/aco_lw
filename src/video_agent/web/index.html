@@ -1705,7 +1705,9 @@ async function benchOpen(runs){
   for (const r of runs) if (!BENCHD[r] || !BENCHD[r].info.ended){
     try { BENCHD[r] = await api(`/api/bench/runs/${encodeURIComponent(r)}`); } catch(e){ toast(t("not.done") + e.message, true); return; }
   }
-  renderBenchDetail(runs.map(r => BENCHD[r]));
+  try { renderBenchDetail(runs.map(r => BENCHD[r])); }
+  catch(e){ $("#bench-detail").innerHTML = `<div class="err">${esc(e.message)}</div>`; console.error(e); return; }
+  history.replaceState(null, "", "#bench/" + runs.map(encodeURIComponent).join(","));
   $("#bench-detail").scrollIntoView({behavior: "smooth"});
 }
 function benchBest(key, vals){
@@ -1803,7 +1805,10 @@ async function refreshAll(force){
   try { const st = await api("/api/settings"); COMFY_URL = st.comfy_url || COMFY_URL; if (!LANG) LANG = st.language || "en"; } catch { if (!LANG) LANG = "en"; }
   if (!I18N[LANG]) LANG = "en";
   applyStatic();
-  show(location.hash.slice(1) || "flow");
+  // #bench/RUN1,RUN2 opens that comparison directly (shareable)
+  const [v0, arg] = (location.hash.slice(1) || "flow").split("/");
+  show(v0);
+  if (v0 === "bench" && arg){ benchSel = decodeURIComponent(arg).split(",").filter(Boolean); benchOpen(benchSel); }
   setInterval(() => { if (!$("#modal").classList.contains("on") && !(document.activeElement && ["INPUT","TEXTAREA"].includes(document.activeElement.tagName))) refreshAll(); }, 3000);
 })();
 </script>
