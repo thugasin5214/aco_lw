@@ -151,6 +151,13 @@ M: dict[str, tuple[str, str]] = {
         "已恢复逐条审批（“始终允许”的规则仍然生效）。",
     ),
     "perm_forgot": ("Removed {n} rule(s).", "已删除 {n} 条规则。"),
+    "agent_stuck": (
+        (
+            "I'm stuck: I kept repeating the same step and it isn't getting anywhere, so I've "
+            "stopped. Tell me what I'm missing, or do this part yourself."
+        ),
+        "我卡住了：一直在重复同一步、没有进展，所以先停下了。告诉我缺什么，或者这一步你来做。",
+    ),
     "agent_step_budget": (
         "I've used my step budget ({n} steps) for this request. Tell me how to continue.",
         "这次请求的步数预算（{n} 步）用完了。告诉我接下来怎么做。",
