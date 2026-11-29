@@ -358,7 +358,7 @@ const I18N = {
     "bench.g.agent": "Agent behaviour", "bench.g.vah": "VAHBench",
     "bm.overall": "Overall", "bm.fidelity": "Fidelity", "bm.consistency": "Consistency", "bm.plausibility": "Plausibility",
     "bm.quality": "Image quality", "bm.expressiveness": "Expressiveness", "bm.hook": "Hook", "bm.appeal": "Appeal", "bm.honesty": "Honesty",
-    "bm.face_to_ref": "Face vs casting", "bm.face_px": "Face size px", "bm.face_sharpness": "Face sharpness",
+    "bm.face_to_ref": "Face vs casting", "bm.same_person": "Same person (share)", "bm.face_px": "Face size px", "bm.face_sharpness": "Face sharpness",
     "bm.wall_h": "Wall h", "bm.llm_min": "LLM / agent min", "bm.render_min": "Render min", "bm.render_s_per_s": "Render s per s",
     "bm.wasted_min": "Wasted min", "bm.unpicked_min": "Unpicked min", "bm.quality_per_hour": "Quality / hour", "bm.max_pressure": "Max pressure",
     "bm.episodes": "Episodes", "bm.delivered_s": "Delivered s", "bm.target_s": "Target s", "bm.turns": "LLM turns",
@@ -496,7 +496,7 @@ const I18N = {
     "bench.g.agent": "agent 行为", "bench.g.vah": "VAHBench",
     "bm.overall": "总分", "bm.fidelity": "忠实", "bm.consistency": "一致", "bm.plausibility": "合理",
     "bm.quality": "画质", "bm.expressiveness": "表现力", "bm.hook": "钩子", "bm.appeal": "颜值", "bm.honesty": "诚实",
-    "bm.face_to_ref": "与定妆照相似度", "bm.face_px": "人脸像素", "bm.face_sharpness": "脸部清晰度",
+    "bm.face_to_ref": "与定妆照相似度", "bm.same_person": "判为同一人的比例", "bm.face_px": "人脸像素", "bm.face_sharpness": "脸部清晰度",
     "bm.wall_h": "总耗时（小时）", "bm.llm_min": "LLM / agent（分钟）", "bm.render_min": "渲染（分钟）", "bm.render_s_per_s": "每秒成片渲染秒数",
     "bm.wasted_min": "浪费（分钟）", "bm.unpicked_min": "落选候选（分钟）", "bm.quality_per_hour": "每小时质量", "bm.max_pressure": "最高内存压力",
     "bm.episodes": "集数", "bm.delivered_s": "交付秒数", "bm.target_s": "目标秒数", "bm.turns": "LLM 轮数",
@@ -1672,13 +1672,13 @@ let BENCH = [], benchSel = [], benchCase = "", BENCHD = {};
 const BENCH_COLS = ["overall","fidelity","consistency","quality","appeal","hook","honesty","face_to_ref","wall_h","render_min","render_s_per_s","quality_per_hour"];
 const BENCH_ROWS = [
   ["bench.g.judge", ["overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty"]],
-  ["bench.g.faces", ["face_to_ref","face_px","face_sharpness"]],
+  ["bench.g.faces", ["face_to_ref","same_person","face_px","face_sharpness"]],
   ["bench.g.time", ["wall_h","llm_min","render_min","render_s_per_s","wasted_min","unpicked_min","quality_per_hour","max_pressure"]],
   ["bench.g.delivery", ["episodes","delivered_s","target_s"]],
   ["bench.g.agent", ["turns","refused_repeats","max_same_call","looks","scaled_unchecked","never_ran","lora_mismatch","lora_expected_hit","steer_action_s","user_rejects","picked_score"]],
   ["bench.g.vah", ["vah_S","vah_C","vah_Q","vah_P"]],
 ];
-const HIGHER_BETTER = new Set(["overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty","face_to_ref","face_px","face_sharpness","quality_per_hour","looks","picked_score","vah_S","vah_C","vah_Q","vah_P"]);
+const HIGHER_BETTER = new Set(["same_person","overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty","face_to_ref","face_px","face_sharpness","quality_per_hour","looks","picked_score","vah_S","vah_C","vah_Q","vah_P"]);
 const LOWER_BETTER = new Set(["wall_h","llm_min","render_min","render_s_per_s","wasted_min","refused_repeats","max_same_call","scaled_unchecked","never_ran","lora_mismatch","steer_action_s","max_pressure"]);
 async function loadBench(force){
   try { BENCH = await api("/api/bench/runs"); } catch(e){ $("#bench-list").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
