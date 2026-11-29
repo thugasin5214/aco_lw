@@ -122,6 +122,7 @@ def score(
             run_dir / "judge",
             cfg.claude_cmd,
             judge_model,
+            references=_references(case, store, info["project_id"]),
         )
 
     if use_vahbench:
