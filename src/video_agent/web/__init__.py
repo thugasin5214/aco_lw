@@ -820,6 +820,8 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
             "llm_mode": actions.planner.mode,
             "agent_brain": rt.brain() if rt else "local",
             "permission_mode": rt.permission_mode() if rt else cfg.permission_mode,
+            # sampling profile used when a render does not choose one (draft / standard)
+            "default_sampling": store.get_kv("default_sampling") or "standard",
         }
 
     @app.get("/api/config")
@@ -850,6 +852,7 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
                 "llm_mode": list(MODES),
                 "agent_brain": list(BRAINS),
                 "permission_mode": ["default", "bypass"],
+                "default_sampling": ["standard", "draft", "preview"],
             },
             "models": llm.models(),
             "loaded": [
@@ -894,6 +897,10 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
             if runtime["agent_brain"] not in BRAINS:
                 raise HTTPException(400, f"unknown brain {runtime['agent_brain']}")
             store.set_kv("agent_brain", runtime["agent_brain"])
+        if runtime.get("default_sampling"):
+            if runtime["default_sampling"] not in ("draft", "preview", "standard"):
+                raise HTTPException(400, "default_sampling: draft | preview | standard")
+            store.set_kv("default_sampling", runtime["default_sampling"])
         if runtime.get("permission_mode"):
             if runtime["permission_mode"] not in ("default", "bypass"):
                 raise HTTPException(400, "permission_mode: default | bypass")

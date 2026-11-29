@@ -301,3 +301,38 @@ def test_bench_view_lists_and_details_runs(tmp_path, make_orch, fake):
     assert view.file_path("r1", "export/episode1.mp4", data).is_file()
     with pytest.raises(FileNotFoundError):
         view.file_path("r1", "../../../etc/passwd", data)
+
+
+def test_sampling_profile_goes_under_your_params(make_orch, fake):
+    studio = Studio(make_orch(fake), round_size=1)
+    rnd = studio.start_round(
+        "zimage-t2i", {"prompt": "x"}, 1, "preview", "t", sampling="draft", allow_unverified=True
+    )
+    assert studio.store.round_tasks(rnd["id"])[0]["params"]["steps"] == 14
+    # your own value wins over the profile
+    rnd = studio.start_round(
+        "zimage-t2i",
+        {"prompt": "x", "steps": 30},
+        1,
+        "preview",
+        "t",
+        sampling="draft",
+        allow_unverified=True,
+    )
+    assert studio.store.round_tasks(rnd["id"])[0]["params"]["steps"] == 30
+    # the runtime default applies when the render does not choose
+    studio.store.set_kv("default_sampling", "draft")
+    rnd = studio.start_round(
+        "zimage-t2i", {"prompt": "x"}, 1, "preview", "t", allow_unverified=True
+    )
+    assert studio.store.round_tasks(rnd["id"])[0]["params"]["steps"] == 14
+    with pytest.raises(Exception, match="no sampling profile"):
+        studio.start_round(
+            "zimage-t2i",
+            {"prompt": "x"},
+            1,
+            "preview",
+            "t",
+            sampling="turbo",
+            allow_unverified=True,
+        )

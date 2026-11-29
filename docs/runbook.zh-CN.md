@@ -356,6 +356,8 @@ uv run va bench report                       # 汇总表：data/bench/report.md
 - **VAHBench**（run / score 加 `--vahbench`）：把运行导出成 VAHBench 的目录格式（`data/bench/export/aco/<brain>/<case>/`），用它的评分器打分（克隆到 `data/bench/VAHBench`，独立虚拟环境；它的 LLM 抽取走 `claude -p`）。论文里的检测器没有公开，所以分数标为 partial，不能和论文直接比。
 - 用例可以加 judge 维度：`hook`（爆款短剧的开头钩子、反转、结尾悬念）和 `appeal`（主角的颜值和是否贴合类型，动起来也要好看）。另外测人脸画质：检测置信度、人脸像素大小、脸部清晰度。
 - 控制台 **Benchmark 页**：列出每次运行和主要分数；勾选同一个用例的两三次运行就能并排对比：所有指标在一张表里（最优值标绿）、judge 的理由、交付的成片、小样表、每一轮的候选和渲染时间、模拟用户的时间线和 agent 的最终汇报。
+- **采样档**（和档位分开，档位只管尺寸和时长）：`draft`（FreeVideo 打开步骤缓存、Z-Image 减少步数——快速看动作和人物像不像），`preview`（FreeVideo 两遍档位：只跑半分辨率的第一遍），`standard`（按模板原样）。agent 每次出图出视频可以自己选（`queue_round` 的 `sampling`）；没选的按运行时默认值（`default_sampling`，设置里可改）。用例用 `sampling:` 指定（默认 `draft`；要测最终画质的用 `standard`），`va bench run … --sampling` 可以覆盖。
+- **固定参考图**：用例可以给每个角色一张固定的定妆照（`reference`、`attach: true`），随 brief 一起发出，所有大脑都从同一个人开始，可复现；人脸一致性就和它比。没给的话，按角色和最终选中的定妆照比，每一帧和最像的那个角色比较。
 - 报告里的 `quality_per_hour` 把 judge 总分和总耗时放在一起：渲染更久不等于更好。
 
 ## 4. 资源与内存策略（自动执行）

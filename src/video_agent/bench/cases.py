@@ -46,7 +46,11 @@ class Target(BaseModel):
 
 class Character(BaseModel):
     name: str
+    # a fixed casting image (path relative to the repo, or absolute; data/bench/refs/ for local
+    # ones): identity is measured against it, and with attach it is sent with the brief so every
+    # brain starts from the same person
     reference: str | None = None
+    attach: bool = False
 
 
 class Expect(BaseModel):
@@ -97,6 +101,9 @@ class Case(BaseModel):
     expect: Expect = Field(default_factory=Expect)
     user: User = Field(default_factory=User)
     limits: Limits = Field(default_factory=Limits)
+    # default sampling profile of the run's renders: draft for fast iteration (identity, motion,
+    # agent behaviour), standard when final image quality is what the case measures
+    sampling: Literal["draft", "preview", "standard"] = "draft"
     # VAHBench's prompt folder name (prompt_01_...) for export; ours get prompt_<id>
     prompt_dir: str | None = None
 

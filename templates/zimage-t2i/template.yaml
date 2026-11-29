@@ -13,6 +13,10 @@ slots:
   cfg:      {node: "8", field: cfg, type: float, min: 1.0, max: 8.0}
   width:    {node: "7", field: width, type: int, min: 256, max: 2048, multiple_of: 16}
   height:   {node: "7", field: height, type: int, min: 256, max: 2048, multiple_of: 16}
+# Sampling profiles: draft = fewer steps for a quick look; standard = the template's own steps
+sampling:
+  draft: {steps: 14}
+  standard: {}
 tiers:
   preview:  {width: 576, height: 768, steps: 20, verified: false}
   portrait: {width: 864, height: 1152, verified: false}   # 3:4 casting portrait
