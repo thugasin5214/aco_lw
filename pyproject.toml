@@ -16,6 +16,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "trafilatura>=2.3.1",
     "yt-dlp>=2026.10.26",
+    "pypdf[crypto]>=6.4,<8",
 ]
 
 [project.scripts]

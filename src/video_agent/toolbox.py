@@ -24,6 +24,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .document_tools import DocumentTools, current_time
+
 log = logging.getLogger("aco_lw.toolbox")
 
 # characters of output tail handed back to the LLM; the full text stays in the log file
@@ -89,7 +91,7 @@ class ToolJobs:
             return key in self.running
 
 
-class Toolbox:
+class Toolbox(DocumentTools):
     def __init__(self, cfg, runtime):
         self.cfg, self.rt = cfg, runtime
         self.work_root = cfg.data_dir / "agent-work"
@@ -102,6 +104,8 @@ class Toolbox:
     # ---- paths ----
     def workdir(self, run_id: str) -> Path:
         d = self.work_root / run_id
+        if d.is_symlink():
+            raise ValueError("Run workspace must not be a symlink")
         d.mkdir(parents=True, exist_ok=True)
         return d
 
@@ -137,7 +141,7 @@ class Toolbox:
 
     def writable(self, run_id: str, path: str) -> Path:
         p = self._resolve(run_id, path)
-        if not p.is_relative_to(self.work_root.resolve()):
+        if not p.is_relative_to(self.workdir(run_id).resolve()):
             raise ValueError(f"只能写本次运行的工作目录 {self.workdir(run_id)}：{p}")
         return p
 
@@ -217,7 +221,7 @@ class Toolbox:
             enc = r.encoding or "utf-8"
         if "html" not in ctype and "text" not in ctype and "json" not in ctype:
             raise ValueError(
-                f"not a text page ({ctype or 'unknown type'}); use run_command to download files"
+                f"not a text page ({ctype or 'unknown type'}); use download_document for official PDFs"
             )
         body = raw.decode(enc, errors="replace")
         text, title = body, ""
@@ -230,6 +234,7 @@ class Toolbox:
         cap = min(max_chars or MAX_READ_CHARS, MAX_READ_CHARS)
         return {
             "url": final,
+            "retrieved_at": current_time()["utc"],
             "title": title,
             "chars": len(text),
             "text": text[:cap] + ("…(truncated; full text in saved)" if len(text) > cap else ""),
@@ -246,6 +251,12 @@ class Toolbox:
         if p.is_dir():
             items = sorted(p.iterdir())[:200]
             return {"path": str(p), "dir": [x.name + ("/" if x.is_dir() else "") for x in items]}
+        if p.suffix.lower() == ".pdf":
+            return {
+                "path": str(p),
+                "bytes": p.stat().st_size,
+                "note": "Use inspect_pdf to read text/form fields; fill_pdf writes supported AcroForms.",
+            }
         if p.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp", ".mp4", ".mov", ".webm"}:
             return {
                 "path": str(p),
