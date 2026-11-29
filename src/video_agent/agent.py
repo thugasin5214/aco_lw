@@ -185,6 +185,16 @@ REPEAT_ERROR = (
     "not run: you made this exact call 3 times in a row and the result will not change. "
     "Try a different approach, or tell the user what is missing."
 )
+# after this many refused repeats in one run the agent is stuck: it gets one more turn to judge for
+# itself and tell the user (ask for help, or say it cannot be done); then the run ends
+STUCK_LIMIT = 3
+STUCK_NOTE = (
+    "## Stop: you are stuck\n"
+    "Your repeated calls were refused {n} times; more attempts will not help. Do not call any "
+    "tool now. Reply to the user: what you were trying to do, what you tried, why it is not "
+    "working, and then either ask them for exactly what you need, or say plainly that you cannot "
+    "do this with the tools you have."
+)
 
 
 def attachment_note(attachments: list[dict] | None) -> str:
@@ -1663,8 +1673,11 @@ class AgentRuntime:
         if parked:
             say(tr("agent_resumed"))
         rm = self.studio.orch.resources
+        stuck = self._refused(run_id)
+        if stuck < STUCK_LIMIT:
+            stuck = 0
         try:
-            res = self._call(backend, run, rm)
+            res = self._call(backend, run, rm, stuck)
         # local LLM error / unavailable: fall back once as configured, otherwise mark failed
         except Exception as e:
             kind, alt = self._fallback(run, f"{backend.name} failed: {e}")
@@ -1673,7 +1686,7 @@ class AgentRuntime:
                     "agent backend %s failed, falling back to %s: %s", backend.name, alt.name, e
                 )
                 try:
-                    backend, res = alt, self._call(alt, run, rm)
+                    backend, res = alt, self._call(alt, run, rm, stuck)
                 except Exception as e2:
                     log.exception("agent fallback call failed")
                     self._finish(run, tr("planner_error", e=e2), "failed")
@@ -1690,6 +1703,8 @@ class AgentRuntime:
                 run, f"local LLM unavailable → this step used {res.backend or backend.name}"
             )
         calls = [self._check_args(c, res.truncated) for c in res.tool_calls]
+        if stuck:  # its last turn: tool calls are not run any more
+            calls = []
         extra = (
             {"anthropic": res.raw_content} if (res.backend or "").startswith("anthropic") else {}
         )
@@ -1714,7 +1729,10 @@ class AgentRuntime:
                 purpose="agent",
                 **res.stats(),
             )
-            self._finish(run, None, "done", say_text=res.text)
+            if stuck and not (res.text or "").strip():
+                self._finish(run, tr("agent_stuck"), "done")
+            else:
+                self._finish(run, None, "done", say_text=res.text)
             return
         for c in calls:
             if self._repeats(run_id, c) >= REPEAT_LIMIT:
@@ -1742,13 +1760,24 @@ class AgentRuntime:
             n += 1
         return n
 
-    def _call(self, backend, run: dict, rm):
+    def _refused(self, run_id: str) -> int:
+        """How many calls in this run the repeat guard refused."""
+        return sum(
+            1
+            for m in self.store.agent_msgs(run_id)
+            if m["role"] == "tool" and REPEAT_ERROR in (m["content"] or "")
+        )
+
+    def _call(self, backend, run: dict, rm, stuck: int = 0):
         inflight = (
             rm.llm.inference() if getattr(backend, "local", False) else contextlib.nullcontext()
         )
+        msgs = self.messages_for(run)
+        if stuck:
+            msgs = [*msgs, {"role": "user", "content": STUCK_NOTE.format(n=stuck)}]
         with inflight:
             return backend.chat(
-                self.messages_for(run),
+                msgs,
                 None,
                 max_tokens=self.cfg.llm_max_tokens or None,
                 tools=self.spec,

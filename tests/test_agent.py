@@ -781,3 +781,42 @@ def test_local_rules_override(env):
         f.unlink()
     assert rt.system_prompt(None, None) == default_agent
     assert a.planner.system_prompt(None, None) == default_planner
+
+
+def test_stuck_on_refused_repeats_the_agent_tells_the_user_and_stops(env):
+    """A local model looped on one command for 700+ steps: the repeat guard refused it again and
+    again but never ended the run. After STUCK_LIMIT refusals it gets one last turn, without
+    running tools, to tell the user it is stuck (ask for help or say it can't), then the run ends."""
+    from video_agent.agent import STUCK_LIMIT
+
+    studio, make, said = env
+    same = {"tool_calls": [call("get_status")]}
+    n = 2 + STUCK_LIMIT  # 2 that run, then STUCK_LIMIT refused
+    a, _ = make(
+        *[same] * n,
+        {"text": "I can't find that session file; tell me where it is.", **same},
+        {"text": "never reached"},
+    )
+    a.runtime.max_steps = 0
+    a.inbound("web", "do it", lambda t, b=None: None)
+    run_all(a)
+    run = last_run(studio)
+    assert run["status"] == "done" and run["steps"] == n + 1
+    assert said[-1][0].startswith("I can't find that session file")
+    notes = [c[-1] for c in a.runtime.planner.backend.calls if "you are stuck" in str(c[-1])]
+    assert len(notes) == 1 and notes[0]["role"] == "user"  # asked once, on its last turn
+    msgs = studio.store.agent_msgs(run["id"])
+    assert msgs[-1]["role"] == "assistant" and not msgs[-1]["tool_calls"]  # the last call never ran
+
+
+def test_stuck_with_no_reply_text_says_so_itself(env):
+    from video_agent.agent import STUCK_LIMIT
+
+    studio, make, said = env
+    same = {"tool_calls": [call("get_status")]}
+    a, _ = make(*[same] * (2 + STUCK_LIMIT + 1))
+    a.runtime.max_steps = 0
+    a.inbound("web", "do it", lambda t, b=None: None)
+    run_all(a)
+    assert last_run(studio)["status"] == "done"
+    assert "stuck" in said[-1][0] or "卡住" in said[-1][0]
