@@ -302,7 +302,7 @@ ChatGPT 订阅本身不是 API：用订阅走 `codex`；`openai` 走按量计费
 - **跟你确认**：agent 会用 `propose_memory` 提议「某人物 → 某 LoRA、强度」，你确认后，这个项目以后都会自动用上。
 
 ### 3.12 agent 自己规划；你的 ComfyUI 工作流；给正在工作的 agent 插话
-agent 模式（自由文本）下，agent 自己规划整件事：拆分、优化剧本，决定镜头时长，选工作流、模型和 LoRA，自己试、自己验证、自己迭代。aco 只按内存调度（加载 / 卸载 LLM、排渲染），并维护它的 tool call。另一种方式是制片（§3.8）：由工作流的规则执行各阶段，你来审。
+agent 模式（自由文本）下，agent 自己规划整件事：拆分、优化剧本，决定镜头时长，选工作流、模型和 LoRA，自己试、自己验证、自己迭代。aco 只按内存调度（加载 / 卸载 LLM、排渲染），并维护它的 tool call。另一种方式是制片（§3.8、§3.13）：由工作流的规则执行各阶段，你来审。
 
 **你的 ComfyUI 工作流。** ComfyUI `user/default/workflows`（`comfy_output_dir` 旁边）里的画布工作流都会列给 agent，带你写的 Note / MarkdownNote、用到的模型和 LoRA、主要参数。`list_comfy_workflows` 查看；`run_comfy_workflow {name, set: {"136.length": 124}, images: {"137": "@upload:ID"}}` 改几个值就能跑。转成 API 格式由 aco 按 ComfyUI 实时的节点列表完成（Note、Reroute、Primitive 节点会解析，静音节点去掉，旁路节点直通）。其他目录、你的备注、隐藏某个文件，写在 `data/comfy_workflows.yaml`：
 
@@ -316,6 +316,24 @@ workflows:
 **agent 工作时插话。** agent 忙的时候你发的消息会进入同一个任务，并且先被处理：它正在等的渲染、阶段或审批会返回"interrupted"，agent 读完你的话再决定（继续等、`stop_round`、改计划）。渲染本身不会停，除非有人停掉它。要另起一个任务，用"新需求" / "new request"开头。LLM 队列里你的消息排在 agent 续跑前面。如果本地 LLM 正因为视频占着内存而等待，视频一结束它就会看你的消息；想让它马上看，先停掉渲染（控制台 ⏹、`/cancel all now`）。
 
 **长时间渲染。** aco 对一个渲染的观察超时后，agent 收到的是"仍在运行"（不是失败），可以继续等，结果出来时会被唤醒。在这样的轮次上按 ⏹ 停止，会取消我们在 ComfyUI 里的这个任务。
+
+### 3.13 workflow 模式：每个工作流带自己的规则
+制片按它的工作流执行（`workflows/*.yaml`；故事 → 成片只是其中一套，新工作流就是新的 YAML + skill，不改代码）。怎么执行写在工作流的 `rules:` 里：
+
+| 规则 | 默认 | 含义 |
+|---|---|---|
+| `cascade` | `true` | 停止（⏹）或打回一个条目时，它后面的环节全部停掉：下游阶段排队的渲染撤回、在跑的中断、skill 作业丢弃、下游的 FreeVideo 电影取消。这个条目重新通过后再继续。被停的条目本身等你决定（不会自动选片）。 |
+| `on_reject` | `rerender` | 不带批注打回一个渲染条目：换种子重渲（rerender），或者等你（`wait`） |
+| `guidance` | — | 这个工作流该怎么做，和计划一起给 agent 看 |
+
+按工作流名覆盖写在 `data/workflow_rules.yaml`，单个制片写在它的设置里（`rules`）；每一层都可以单独设某个阶段：
+
+```yaml
+story-to-film:
+  guidance: "每个镜头先用 turbo 档出草稿，再上高清"
+  stages:
+    characters: {on_reject: wait}
+```
 
 ## 4. 资源与内存策略（自动执行）
 
