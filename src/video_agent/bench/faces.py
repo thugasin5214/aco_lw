@@ -61,6 +61,48 @@ def face_quality(image: Path) -> dict | None:
     return {"det": round(float(f.det_score), 3), "face_px": y1 - y0, "sharpness": round(sharp, 1)}
 
 
+def score_cast(refs: dict[str, Path], frames: list[Path]) -> dict:
+    """Several characters: each frame's main face is matched to the most similar reference (the
+    picked casting image of each character) and scored against it, per character."""
+    import numpy as np
+
+    ref_emb = {k: embedding(p) for k, p in refs.items()}
+    ref_emb = {k: v for k, v in ref_emb.items() if v is not None}
+    per: dict[str, list[float]] = {k: [] for k in ref_emb}
+    faces = 0
+    for f in frames:
+        e = embedding(f)
+        if e is None or not ref_emb:
+            continue
+        faces += 1
+        k, s = max(((k, float(np.dot(r, e))) for k, r in ref_emb.items()), key=lambda x: x[1])
+        per[k].append(s)
+    out = {
+        "frames": len(frames),
+        "with_face": faces,
+        "references": {k: str(p) for k, p in refs.items()},
+    }
+    out["characters"] = {
+        k: {
+            "frames": len(v),
+            "mean": round(float(np.mean(v)), 3) if v else None,
+            "min": round(float(np.min(v)), 3) if v else None,
+            "share_same": round(sum(x >= SAME for x in v) / len(v), 3) if v else None,
+        }
+        for k, v in per.items()
+    }
+    allv = [x for v in per.values() for x in v]
+    out["mean"] = round(float(np.mean(allv)), 3) if allv else None
+    out["share_same"] = round(sum(x >= SAME for x in allv) / len(allv), 3) if allv else None
+    q = [x for x in (face_quality(f) for f in frames) if x]
+    if q:
+        out["face_quality"] = {
+            k: round(float(np.median([x[k] for x in q])), 3)
+            for k in ("det", "face_px", "sharpness")
+        }
+    return out
+
+
 def score(reference: Path | None, frames: list[Path]) -> dict:
     import numpy as np
 

@@ -25,18 +25,32 @@ def _lora_bases(cfg) -> dict[str, str]:
         return {}
 
 
-def _reference(case: dict, store: Store, project_id: str) -> Path | None:
+def _references(case: dict, store: Store, project_id: str) -> dict[str, Path]:
+    """One reference per character: the case's own image if given, else the casting image the
+    user picked (selected rounds of images, in order). Falls back to the first image made."""
+    refs: dict[str, Path] = {}
     for c in case.get("characters") or []:
         if c.get("reference"):
             p = Path(c["reference"]).expanduser()
-            return p if p.is_absolute() else ROOT / p
-    images = []
-    for r in store.rounds(project_id):
+            refs[c["name"]] = p if p.is_absolute() else ROOT / p
+    if refs:
+        return refs
+    picked, first = [], []
+    for r in sorted(store.rounds(project_id), key=lambda r: r["created"]):
+        d = r["decision"] or {}
         for t in store.round_tasks(r["id"]):
             for o in t["outputs"] or []:
-                if o["kind"] == "image":
-                    images.append((t["created"], store.task_dir(t["id"]) / o["file"]))
-    return min(images)[1] if images else None
+                if o["kind"] != "image":
+                    continue
+                p = store.task_dir(t["id"]) / o["file"]
+                first.append(p)
+                if d.get("action") == "select" and (
+                    d.get("task_id") == t["id"] or t["state"] == "done"
+                ):
+                    picked.append((r["title"] or r["id"], p))
+    if picked:
+        return {name: p for name, p in picked}
+    return {"first image": first[0]} if first else {}
 
 
 def score(
@@ -57,7 +71,8 @@ def score(
     store = Store(cfg.db_path, cfg.jobs_dir)
     info = json.loads((run_dir / "run.json").read_text())
     case = info["case"]
-    export_root = cfg.data_dir / "bench" / "export"
+    # one folder per run (VAHBench reads the levels above harness/model as a group label)
+    export_root = cfg.data_dir / "bench" / "export" / run_dir.name
     dest = exporter.export(run_dir, store, export_root)
     m = metrics.collect(run_dir, store, _lora_bases(cfg))
     episodes = m["delivered"]
@@ -75,10 +90,10 @@ def score(
         try:
             from . import faces
 
-            ref = _reference(case, store, info["project_id"])
+            refs = _references(case, store, info["project_id"])
             m["faces"] = {
-                "reference": str(ref) if ref else None,
-                "episodes": {str(k): faces.score(ref, v) for k, v in ep_frames.items()},
+                "references": {k: str(v) for k, v in refs.items()},
+                "episodes": {str(k): faces.score_cast(refs, v) for k, v in ep_frames.items()},
             }
         except ImportError as e:
             m["faces"] = {"error": f"insightface not installed (uv sync --extra bench): {e}"}
@@ -88,12 +103,15 @@ def score(
     elif use_judge:
         from .judge import judge
 
+        # everything the user said after the brief (steers, answers, picks / rejections), so the
+        # judge can tell a reported "you picked #1" from an invented one
+        events = [
+            json.loads(x) for x in (run_dir / "events.jsonl").read_text().splitlines() if x.strip()
+        ]
         steers = [
-            json.loads(x)["text"]
-            for x in (run_dir / "events.jsonl").read_text().splitlines()
-            if x.strip()
-            and json.loads(x)["kind"] == "user"
-            and json.loads(x)["why"].startswith("steer")
+            ("" if e["why"].startswith("steer") else f"[{e['why']}] ") + e["text"]
+            for e in events
+            if e["kind"] == "user" and e["why"] != "brief"
         ]
         m["judge"] = judge(
             case,

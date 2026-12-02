@@ -997,6 +997,31 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
         return [m for m in store.messages(pid) if m["id"] > after]
 
     # ---- files ----
+    # ---- aco-bench runs (Benchmark tab) ----
+    @app.get("/api/bench/runs")
+    def bench_runs() -> list[dict]:
+        from ..bench.view import list_runs
+
+        return list_runs(cfg.data_dir)
+
+    @app.get("/api/bench/runs/{name}")
+    def bench_run(name: str) -> dict:
+        from ..bench.view import run_detail
+
+        try:
+            return run_detail(name, store, cfg.data_dir)
+        except KeyError:
+            raise HTTPException(404, f"no bench run {name}") from None
+
+    @app.get("/api/bench/file/{name}/{rel:path}")
+    def bench_file(name: str, rel: str) -> FileResponse:
+        from ..bench.view import file_path
+
+        try:
+            return FileResponse(file_path(name, rel, cfg.data_dir))
+        except FileNotFoundError:
+            raise HTTPException(404, rel) from None
+
     @app.get("/files/{task_id}/{name}")
     def file(task_id: str, name: str) -> FileResponse:
         return _safe_file(cfg.jobs_dir, cfg.jobs_dir / task_id / name)

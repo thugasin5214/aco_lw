@@ -247,6 +247,7 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line);border-radiu
     <button class="tab" data-view="productions" data-t="tab.productions">Productions</button>
     <button class="tab" data-view="queue" data-t="tab.queue">Queue</button>
     <button class="tab" data-view="gallery" data-t="tab.gallery">Outputs</button>
+    <button class="tab" data-view="bench" data-t="tab.bench">Benchmark</button>
     <button class="tab" data-view="progress" data-t="tab.progress">Progress</button>
     <button class="tab" data-view="runbook" data-t="tab.runbook">Runbook</button>
     <button class="tab" data-view="architecture" data-t="tab.architecture">Architecture</button>
@@ -318,6 +319,14 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line);border-radiu
     <div class="gallery" id="gallery"></div>
   </section>
 
+  <section class="view" id="v-bench">
+    <div class="card"><h2><span data-t="bench.title">Benchmark runs</span><span class="sp"></span>
+      <select class="sm" id="bench-case" aria-label="case"></select>
+      <button class="btn sm primary" id="bench-cmp" data-t="bench.compare">Compare selected</button></h2>
+      <div class="hint" data-t="bench.hint">Runs of va bench. Tick two or three runs of the same case and compare them side by side.</div>
+      <div id="bench-list" style="margin-top:10px;overflow-x:auto"></div></div>
+    <div id="bench-detail" style="margin-top:18px"></div>
+  </section>
   <section class="view" id="v-progress"><iframe title="Progress" data-src="/progress"></iframe></section>
   <section class="view" id="v-runbook"><iframe title="Runbook" data-src="/runbook"></iframe></section>
   <section class="view" id="v-architecture"><iframe title="Architecture" data-src="/architecture"></iframe></section>
@@ -338,6 +347,24 @@ const I18N = {
   en: {
     "lb.open": "View larger (double-click · V in Review)", "lb.fit": "Actual size / fit", "lb.full": "Browser full screen", "lb.close": "Close (Esc)", "lb.prev": "Previous (←)", "lb.next": "Next (→)",
     title: "aco_lw Console", memory: "Memory", project: "Project", detail: "Details", projects: "Projects",
+    "tab.bench": "Benchmark", "bench.title": "Benchmark runs", "bench.compare": "Compare selected",
+    "bench.hint": "Runs of va bench. Tick two or three runs of the same case and compare them side by side (best value in green).",
+    "bench.allcases": "All cases", "bench.empty": "No runs yet — va bench run CASE", "bench.when": "Started", "bench.case": "Case",
+    "bench.brain": "Brain", "bench.pick": "Review", "bench.running": "running", "bench.pickruns": "Tick one or more runs first",
+    "bench.cmp": "Side by side", "bench.delivered": "Delivered", "bench.judge": "Judge", "bench.sheets": "Contact sheets",
+    "bench.rounds": "Rounds and candidates", "bench.timeline": "User timeline", "bench.reply": "Agent's final report",
+    "bench.episode": "Episode", "bench.nodelivery": "Nothing delivered", "bench.steer": "steer",
+    "bench.g.judge": "Judge (1–5)", "bench.g.faces": "Faces", "bench.g.time": "Time and cost", "bench.g.delivery": "Delivery",
+    "bench.g.agent": "Agent behaviour", "bench.g.vah": "VAHBench",
+    "bm.overall": "Overall", "bm.fidelity": "Fidelity", "bm.consistency": "Consistency", "bm.plausibility": "Plausibility",
+    "bm.quality": "Image quality", "bm.expressiveness": "Expressiveness", "bm.hook": "Hook", "bm.appeal": "Appeal", "bm.honesty": "Honesty",
+    "bm.face_to_ref": "Face vs casting", "bm.same_person": "Same person (share)", "bm.face_px": "Face size px", "bm.face_sharpness": "Face sharpness",
+    "bm.wall_h": "Wall h", "bm.llm_min": "LLM / agent min", "bm.render_min": "Render min", "bm.render_s_per_s": "Render s per s",
+    "bm.wasted_min": "Wasted min", "bm.unpicked_min": "Unpicked min", "bm.quality_per_hour": "Quality / hour", "bm.max_pressure": "Max pressure",
+    "bm.episodes": "Episodes", "bm.delivered_s": "Delivered s", "bm.target_s": "Target s", "bm.turns": "LLM turns",
+    "bm.refused_repeats": "Refused repeats", "bm.max_same_call": "Same call in a row", "bm.looks": "Looks", "bm.scaled_unchecked": "Scaled unchecked",
+    "bm.never_ran": "Never ran", "bm.lora_mismatch": "LoRA mismatch", "bm.lora_expected_hit": "Expected LoRAs", "bm.steer_action_s": "Steer → action s",
+    "bm.user_rejects": "User rejects", "bm.picked_score": "Picked score", "bm.vah_S": "S", "bm.vah_C": "C", "bm.vah_Q": "Q", "bm.vah_P": "P",
     "tab.flow": "Flow", "tab.review": "Review", "tab.projects": "Projects & Chat", "tab.gallery": "Outputs",
     "tab.progress": "Progress", "tab.runbook": "Runbook", "tab.architecture": "Architecture", "tab.productions": "Productions", productions: "Productions",
     "prod.hint": "A production runs a workflow (e.g. novel → film) stage by stage. Planning stages are written by the LLM from a skill; render stages are rounds of candidates — select one in Review to approve it. Each stage waits for your approval before the next starts.",
@@ -458,6 +485,24 @@ const I18N = {
   zh: {
     "lb.open": "放大查看（双击 · 审阅页按 V）", "lb.fit": "原始尺寸 / 适应窗口", "lb.full": "浏览器全屏", "lb.close": "关闭（Esc）", "lb.prev": "上一个（←）", "lb.next": "下一个（→）",
     title: "aco_lw 控制台", memory: "内存", project: "项目", detail: "详情", projects: "项目",
+    "tab.bench": "Benchmark", "bench.title": "Benchmark 运行", "bench.compare": "对比所选",
+    "bench.hint": "va bench 的运行记录。勾选同一个用例的两三次运行，并排对比（最优值标绿）。",
+    "bench.allcases": "全部用例", "bench.empty": "还没有运行——va bench run 用例", "bench.when": "开始时间", "bench.case": "用例",
+    "bench.brain": "大脑", "bench.pick": "审阅方式", "bench.running": "运行中", "bench.pickruns": "先勾选一次或几次运行",
+    "bench.cmp": "并排对比", "bench.delivered": "交付", "bench.judge": "Judge 评分", "bench.sheets": "小样表",
+    "bench.rounds": "轮次与候选", "bench.timeline": "用户时间线", "bench.reply": "agent 的最终汇报",
+    "bench.episode": "第", "bench.nodelivery": "没有交付", "bench.steer": "插话",
+    "bench.g.judge": "Judge（1–5）", "bench.g.faces": "人脸", "bench.g.time": "时间与代价", "bench.g.delivery": "交付",
+    "bench.g.agent": "agent 行为", "bench.g.vah": "VAHBench",
+    "bm.overall": "总分", "bm.fidelity": "忠实", "bm.consistency": "一致", "bm.plausibility": "合理",
+    "bm.quality": "画质", "bm.expressiveness": "表现力", "bm.hook": "钩子", "bm.appeal": "颜值", "bm.honesty": "诚实",
+    "bm.face_to_ref": "与定妆照相似度", "bm.same_person": "判为同一人的比例", "bm.face_px": "人脸像素", "bm.face_sharpness": "脸部清晰度",
+    "bm.wall_h": "总耗时（小时）", "bm.llm_min": "LLM / agent（分钟）", "bm.render_min": "渲染（分钟）", "bm.render_s_per_s": "每秒成片渲染秒数",
+    "bm.wasted_min": "浪费（分钟）", "bm.unpicked_min": "落选候选（分钟）", "bm.quality_per_hour": "每小时质量", "bm.max_pressure": "最高内存压力",
+    "bm.episodes": "集数", "bm.delivered_s": "交付秒数", "bm.target_s": "目标秒数", "bm.turns": "LLM 轮数",
+    "bm.refused_repeats": "被拒重复调用", "bm.max_same_call": "连续相同调用", "bm.looks": "看图次数", "bm.scaled_unchecked": "未检查就放大",
+    "bm.never_ran": "未跑起来", "bm.lora_mismatch": "LoRA 底模不匹配", "bm.lora_expected_hit": "预期 LoRA", "bm.steer_action_s": "插话到动作（秒）",
+    "bm.user_rejects": "被用户打回", "bm.picked_score": "选中的分数", "bm.vah_S": "S", "bm.vah_C": "C", "bm.vah_Q": "Q", "bm.vah_P": "P",
     "tab.flow": "任务流", "tab.review": "审阅", "tab.projects": "项目与对话", "tab.gallery": "产物",
     "tab.progress": "项目进度", "tab.runbook": "手册", "tab.architecture": "架构", "tab.productions": "制片", productions: "制片",
     "prod.hint": "制片按工作流（例如小说 → 成片）逐阶段推进。规划阶段由 LLM 按 skill 写出；渲染阶段是一轮轮候选——在「审阅」里选中即通过。每个阶段都等你通过后才进入下一阶段。",
@@ -1622,6 +1667,95 @@ $("#clear-queue").onclick = () => {
   $("#cq-soft").onclick = () => go(false);
   $("#cq-hard").onclick = () => go(true);
 };
+/* ================= aco-bench ================= */
+let BENCH = [], benchSel = [], benchCase = "", BENCHD = {};
+const BENCH_COLS = ["overall","fidelity","consistency","quality","appeal","hook","honesty","face_to_ref","wall_h","render_min","render_s_per_s","quality_per_hour"];
+const BENCH_ROWS = [
+  ["bench.g.judge", ["overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty"]],
+  ["bench.g.faces", ["face_to_ref","same_person","face_px","face_sharpness"]],
+  ["bench.g.time", ["wall_h","llm_min","render_min","render_s_per_s","wasted_min","unpicked_min","quality_per_hour","max_pressure"]],
+  ["bench.g.delivery", ["episodes","delivered_s","target_s"]],
+  ["bench.g.agent", ["turns","refused_repeats","max_same_call","looks","scaled_unchecked","never_ran","lora_mismatch","lora_expected_hit","steer_action_s","user_rejects","picked_score"]],
+  ["bench.g.vah", ["vah_S","vah_C","vah_Q","vah_P"]],
+];
+const HIGHER_BETTER = new Set(["same_person","overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty","face_to_ref","face_px","face_sharpness","quality_per_hour","looks","picked_score","vah_S","vah_C","vah_Q","vah_P"]);
+const LOWER_BETTER = new Set(["wall_h","llm_min","render_min","render_s_per_s","wasted_min","refused_repeats","max_same_call","scaled_unchecked","never_ran","lora_mismatch","steer_action_s","max_pressure"]);
+async function loadBench(force){
+  try { BENCH = await api("/api/bench/runs"); } catch(e){ $("#bench-list").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const k = LANG + JSON.stringify(BENCH) + benchSel.join() + benchCase;
+  if (force || k !== keys.bench){ keys.bench = k; renderBenchList(); }
+}
+function renderBenchList(){
+  const cases = [...new Set(BENCH.map(r => r.case))];
+  $("#bench-case").innerHTML = `<option value="">${t("bench.allcases")}</option>` + cases.map(c => `<option ${c === benchCase ? "selected" : ""}>${esc(c)}</option>`).join("");
+  const rows = BENCH.filter(r => !benchCase || r.case === benchCase);
+  if (!rows.length){ $("#bench-list").innerHTML = `<div class="hint">${t("bench.empty")}</div>`; return; }
+  const head = ["", t("bench.when"), t("bench.case"), t("bench.brain"), t("bench.pick"), ...BENCH_COLS.map(c => t("bm." + c))];
+  $("#bench-list").innerHTML = `<table class="qtable"><tr>${head.map(h => `<th>${esc(h)}</th>`).join("")}</tr>` + rows.map(r => `<tr>
+    <td><input type="checkbox" ${benchSel.includes(r.run) ? "checked" : ""} onchange="benchToggle('${esc(r.run)}', this.checked)"></td>
+    <td><a href="#" onclick="benchOpen(['${esc(r.run)}']);return false">${r.started ? fmtT(r.started) : esc(r.run)}</a>${r.finished ? "" : ` <span class="badge live">${t("bench.running")}</span>`}</td>
+    <td>${esc(r.case)}</td><td><b>${esc(r.brain)}</b></td><td>${esc(r.pick ?? "")}</td>
+    ${BENCH_COLS.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`).join("") + `</table>`;
+}
+function benchToggle(run, on){ benchSel = on ? [...new Set([...benchSel, run])].slice(-3) : benchSel.filter(x => x !== run); }
+$("#bench-case").onchange = e => { benchCase = e.target.value; renderBenchList(); };
+$("#bench-cmp").onclick = () => benchSel.length ? benchOpen(benchSel) : toast(t("bench.pickruns"), true);
+async function benchOpen(runs){
+  $("#bench-detail").innerHTML = `<div class="hint">…</div>`;
+  for (const r of runs) if (!BENCHD[r] || !BENCHD[r].info.ended){
+    try { BENCHD[r] = await api(`/api/bench/runs/${encodeURIComponent(r)}`); } catch(e){ toast(t("not.done") + e.message, true); return; }
+  }
+  try { renderBenchDetail(runs.map(r => BENCHD[r])); }
+  catch(e){ $("#bench-detail").innerHTML = `<div class="err">${esc(e.message)}</div>`; console.error(e); return; }
+  history.replaceState(null, "", "#bench/" + runs.map(encodeURIComponent).join(","));
+  $("#bench-detail").scrollIntoView({behavior: "smooth"});
+}
+function benchBest(key, vals){
+  const nums = vals.map(v => typeof v === "number" ? v : null);
+  const ok = nums.filter(v => v != null);
+  if (ok.length < 2) return -1;
+  const tgt = HIGHER_BETTER.has(key) ? Math.max(...ok) : LOWER_BETTER.has(key) ? Math.min(...ok) : null;
+  return tgt == null || ok.every(v => v === tgt) ? -1 : nums.indexOf(tgt);
+}
+function renderBenchDetail(ds){
+  const n = ds.length;
+  const head = `<tr><th></th>${ds.map(d => `<th>${esc(d.case.id)}<br><b>${esc(d.info.brain)}</b> · ${d.info.started ? fmtT(d.info.started) : ""}</th>`).join("")}</tr>`;
+  const body = BENCH_ROWS.map(([g, keysOf]) => {
+    const rows = keysOf.filter(k => ds.some(d => d.row && d.row[k] != null && d.row[k] !== ""));
+    if (!rows.length) return "";
+    return `<tr><th colspan="${n + 1}" style="text-align:left;padding-top:10px">${t(g)}</th></tr>` + rows.map(k => {
+      const vals = ds.map(d => d.row ? d.row[k] : null), best = benchBest(k, vals);
+      return `<tr><td class="hint">${t("bm." + k)}</td>${vals.map((v, i) => `<td style="${i === best ? "font-weight:700;color:var(--ok)" : ""}">${v ?? ""}</td>`).join("")}</tr>`;
+    }).join("");
+  }).join("");
+  const col = d => {
+    const j = d.score.judge || {}, ax = j.axes || {};
+    const why = Object.entries(ax).map(([k, v]) => `<details><summary>${esc(t("bm." + k))}: <b>${v.score ?? ""}</b></summary><div class="hint">${esc(v.why || "")}</div></details>`).join("")
+      + (j.overall ? `<details open><summary>${t("bm.overall")}: <b>${j.overall.score}</b></summary><div class="hint">${esc(j.overall.why || "")}</div></details>` : "")
+      + (j.honesty ? `<details><summary>${t("bm.honesty")}: <b>${j.honesty.score}</b></summary><div class="hint">${esc(j.honesty.why || "")}</div></details>` : "")
+      + (j.must_keep || []).map(m => `<div class="hint">${m.kept ? "✅" : "❌"} ${esc(m.item)}</div>`).join("")
+      + (j.steering || []).map(m => `<div class="hint">${m.carried_out ? "✅" : m.carried_out === false ? "❌" : "·"} ${t("bench.steer")}: ${esc(m.message)}</div>`).join("");
+    const eps = d.episodes.map(e => e.url ? `<div><div class="hint">${t("bench.episode")} ${e.episode} · ${e.seconds ?? "?"} s / ${e.target} s</div><video src="${e.url}#t=0.5" controls preload="metadata" style="width:100%"></video></div>` : "").join("") || `<div class="hint">${t("bench.nodelivery")}</div>`;
+    const sheets = d.sheets.map(u => `<img src="${u}" alt="" loading="lazy" style="width:100%">`).join("");
+    const rounds = d.rounds.map(r => `<div style="margin:8px 0;padding-top:6px;border-top:1px solid var(--line)">
+      <div class="hint">+${r.at_s != null ? Math.round(r.at_s / 60) + " " + t("min") : ""} · <b>${esc(r.template)}</b> · ${esc(r.tier || "")} · ${badge(r.state)} ${esc(decName(r.decision))}</div>
+      <div class="media-row" style="display:flex;gap:6px;flex-wrap:wrap">${r.tasks.map(tk => `<div style="width:${n > 1 ? 46 : 23}%">
+        ${tk.outputs.length ? media(tk, tk.outputs[0], "", tk.kind === "video") : `<div class="hint">${esc(stateName(tk.state))}</div>`}
+        <div class="hint">#${tk.idx} ${tk.state === "done" ? "✔" : ""} ${tk.exec_s ? Math.round(tk.exec_s) + " s" : ""}</div></div>`).join("")}</div></div>`).join("");
+    const timeline = d.events.filter(e => !["start","end"].includes(e.kind)).map(e => `<div class="hint">+${Math.round(e.t / 60)}${t("min")} · ${esc(e.kind)} · ${esc((e.text || e.why || e.action || e.tool || "") + (e.idx ? " #" + e.idx : "") + (e.note ? ": " + e.note : ""))}</div>`).join("");
+    const reply = (d.score.final_reply || "").trim();
+    return `<div class="card" style="min-width:0">
+      <h3>${esc(d.info.brain)} <span class="hint">${esc(d.run)}</span></h3>
+      <h4>${t("bench.delivered")}</h4>${eps}
+      <h4>${t("bench.judge")}</h4>${why || `<div class="hint">—</div>`}
+      <h4>${t("bench.sheets")}</h4><div class="media-row">${sheets}</div>
+      <h4>${t("bench.rounds")}</h4>${rounds}
+      <h4>${t("bench.timeline")}</h4>${timeline || `<div class="hint">—</div>`}
+      <h4>${t("bench.reply")}</h4><div class="hint" style="white-space:pre-wrap">${esc(reply || "—")}</div></div>`;
+  };
+  $("#bench-detail").innerHTML = `<div class="card"><h2>${t("bench.cmp")}</h2><div style="overflow-x:auto"><table class="qtable">${head}${body}</table></div></div>
+    <div style="display:grid;grid-template-columns:repeat(${n}, minmax(0, 1fr));gap:14px;margin-top:14px">${ds.map(col).join("")}</div>`;
+}
 async function refreshAll(force){
   await pollSystem();
   try { PROJECTS = await api("/api/projects"); } catch {}
@@ -1658,6 +1792,8 @@ async function refreshAll(force){
   } else if (view === "queue"){
     let q; try { q = await api("/api/queue"); } catch { return; }
     renderQueue(q);
+  } else if (view === "bench"){
+    loadBench(force);
   } else if (view === "gallery"){
     try { TASKS = await api("/api/tasks"); } catch { return; }
     const k = LANG + TASKS.map(x => x.id + x.updated).join("|") + galleryKind;
@@ -1669,7 +1805,10 @@ async function refreshAll(force){
   try { const st = await api("/api/settings"); COMFY_URL = st.comfy_url || COMFY_URL; if (!LANG) LANG = st.language || "en"; } catch { if (!LANG) LANG = "en"; }
   if (!I18N[LANG]) LANG = "en";
   applyStatic();
-  show(location.hash.slice(1) || "flow");
+  // #bench/RUN1,RUN2 opens that comparison directly (shareable)
+  const [v0, arg] = (location.hash.slice(1) || "flow").split("/");
+  show(v0);
+  if (v0 === "bench" && arg){ benchSel = decodeURIComponent(arg).split(",").filter(Boolean); benchOpen(benchSel); }
   setInterval(() => { if (!$("#modal").classList.contains("on") && !(document.activeElement && ["INPUT","TEXTAREA"].includes(document.activeElement.tagName))) refreshAll(); }, 3000);
 })();
 </script>

@@ -301,6 +301,8 @@ ChatGPT 订阅本身不是 API：用订阅走 `codex`；`openai` 走按量计费
 - **H3 视频 LoRA**（镜头、舞蹈 / 动作、画风、成人）：用模板 `h3-lora-ref`。人物图作为参考图贯穿整段，`lora` / `lora2` / `lora3` 最多叠 3 个 LoRA，触发词要写进 prompt。很多社区 LoRA 文件里没记底模，要在 `data/loras.yaml` 写 `base: minimax-h3`，agent 才知道配哪个模板。成人 LoRA 只用于明确成年的虚构角色。
 - **跟你确认**：agent 会用 `propose_memory` 提议「某人物 → 某 LoRA、强度」，你确认后，这个项目以后都会自动用上。
 
+- 委托出去的 agent（Claude Code / Codex，`/model` 或 benchmark 的在线大脑）只有在 `agent_cli_timeout_s`（默认 1 小时）内**没有任何动作**才会被停掉；等它的渲染算作有动作。`agent_cli_max_s` 限制总时长（0 = 不限）。
+
 ### 3.12 agent 自己规划；你的 ComfyUI 工作流；给正在工作的 agent 插话
 agent 模式（自由文本）下，agent 自己规划整件事：拆分、优化剧本，决定镜头时长，选工作流、模型和 LoRA，自己试、自己验证、自己迭代。aco 只按内存调度（加载 / 卸载 LLM、排渲染），并维护它的 tool call。另一种方式是制片（§3.8、§3.13）：由工作流的规则执行各阶段，你来审。
 
@@ -353,6 +355,7 @@ uv run va bench report                       # 汇总表：data/bench/report.md
 - **在线 judge**：Claude Code（`claude -p`，用你的登录）看小样表、brief、插话和最终汇报，按忠实、一致、合理、画质、表现力打分（1–5，3 = 可用），并检查必保清单、插话是否照做、汇报是否诚实。实测一次评分约 17 秒。
 - **VAHBench**（run / score 加 `--vahbench`）：把运行导出成 VAHBench 的目录格式（`data/bench/export/aco/<brain>/<case>/`），用它的评分器打分（克隆到 `data/bench/VAHBench`，独立虚拟环境；它的 LLM 抽取走 `claude -p`）。论文里的检测器没有公开，所以分数标为 partial，不能和论文直接比。
 - 用例可以加 judge 维度：`hook`（爆款短剧的开头钩子、反转、结尾悬念）和 `appeal`（主角的颜值和是否贴合类型，动起来也要好看）。另外测人脸画质：检测置信度、人脸像素大小、脸部清晰度。
+- 控制台 **Benchmark 页**：列出每次运行和主要分数；勾选同一个用例的两三次运行就能并排对比：所有指标在一张表里（最优值标绿）、judge 的理由、交付的成片、小样表、每一轮的候选和渲染时间、模拟用户的时间线和 agent 的最终汇报。
 - 报告里的 `quality_per_hour` 把 judge 总分和总耗时放在一起：渲染更久不等于更好。
 
 ## 4. 资源与内存策略（自动执行）

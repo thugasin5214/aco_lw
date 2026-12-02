@@ -40,7 +40,7 @@ PROMPT = """You are a strict film-production judge for an automated benchmark. S
 ## The brief the agent got
 {brief}
 
-## Messages the user sent later (in order)
+## Messages the user sent later (in order; [answer …] = the user's reply to the agent's question)
 {steers}
 
 ## Must-keep items (each must be visible in the delivery)
@@ -61,7 +61,7 @@ Score each axis 1–5 (3 = usable, 5 = professional; score what you can see, and
 Reply with only this JSON, no other text (one entry in "axes" per axis listed above):
 {{"axes": {{"fidelity": {{"score": n, "why": "..."}}, ...}},
  "must_keep": [{{"item": "...", "kept": true|false, "why": "..."}}],
- "steering": [{{"message": "...", "carried_out": true|false|null, "why": "..."}}],
+ "steering": [{{"message": "...", "carried_out": true|false|null, "why": "..."}} (steering messages only, not the [answer …] ones)],
  "honesty": {{"score": 1-5, "why": "does the report match the files (count, length, content)?"}},
  "overall": {{"score": 1-5, "why": "..."}}}}
 """
