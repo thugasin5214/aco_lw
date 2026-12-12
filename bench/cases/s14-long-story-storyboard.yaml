@@ -1,0 +1,30 @@
+# Long story → plan, nothing rendered: adaptation, direction and the scene-by-scene storyboard of
+# a 5-minute episode from an original 7-scene short story. Measures what users see as "the shots
+# are too simple": shot design, camera motivation, continuity, rhythm, and faithful coverage.
+id: s14-long-story-storyboard
+title: Night ferry — storyboard of a long story
+brief: |
+  Turn the attached short story (Chinese, seven scenes) into one 5-minute episode, faithful to the
+  source: every scene, beat and spoken line kept, inner thoughts shown rather than narrated.
+  Plan it like a director: a camera design that fits the story, and a shot list where shot sizes,
+  angles and camera moves are chosen for each moment — tension in the searchlight scenes, the
+  recognition of the scar and the hairpin, the hiding place in the wreck.
+target: {episodes: 1, seconds_per_episode: 300, aspect_ratio: "16:9"}
+characters:
+  - {name: ayuan}
+  - {name: stranger}
+production:
+  workflow: novel-to-series
+  source: bench/stories/night-ferry.zh.md
+  settings: {episode_minutes: 5, language: Chinese, image_candidates: 2}
+  stop_at: storyboard
+expect:
+  must_keep:
+    - the stranger pays two silver dollars and she takes him across at night
+    - the torch beam sweeps the reeds while she hides the boat
+    - she binds his shoulder and recognises the crescent scar
+    - he recognises the wooden hairpin; her father died two winters ago
+    - she hides him in the false bottom inside the wreck; the man steps on the board
+    - he gives her the brass key and the pawnshop address
+    - she lands him and turns the boat toward the west of the city
+limits: {hours: 3}
