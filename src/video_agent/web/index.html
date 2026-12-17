@@ -334,7 +334,7 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line);border-radiu
     <div class="card"><h2><span data-t="bench.title">Benchmark runs</span><span class="sp"></span>
       <select class="sm" id="bench-case" aria-label="case"></select>
       <button class="btn sm primary" id="bench-cmp" data-t="bench.compare">Compare selected</button></h2>
-      <div class="hint" data-t="bench.hint">Runs of va bench. Tick two or three runs of the same case and compare them side by side.</div>
+      <div class="hint" data-t="bench.hint">Runs of va bench. Tick two to four runs of the same case and compare them side by side.</div>
       <div id="bench-list" style="margin-top:10px;overflow-x:auto"></div></div>
     <div id="bench-detail" style="margin-top:18px"></div>
   </section>
@@ -359,7 +359,7 @@ const I18N = {
     "lb.open": "View larger (double-click · V in Review)", "lb.fit": "Actual size / fit", "lb.full": "Browser full screen", "lb.close": "Close (Esc)", "lb.prev": "Previous (←)", "lb.next": "Next (→)",
     title: "aco_lw Console", memory: "Memory", project: "Project", detail: "Details", projects: "Projects",
     "tab.bench": "Benchmark", "bench.title": "Benchmark runs", "bench.compare": "Compare selected",
-    "bench.hint": "Runs of va bench. Tick two or three runs of the same case and compare them side by side (best value in green).",
+    "bench.hint": "Runs of va bench. Tick two to four runs of the same case and compare them side by side (best value in green).",
     "bench.allcases": "All cases", "bench.empty": "No runs yet — va bench run CASE", "bench.when": "Started", "bench.case": "Case",
     "bench.brain": "Brain", "bench.pick": "Review", "bench.running": "running", "bench.pickruns": "Tick one or more runs first",
     "bench.cmp": "Side by side", "bench.delivered": "Delivered", "bench.judge": "Judge", "bench.sheets": "Contact sheets",
@@ -508,7 +508,7 @@ const I18N = {
     "lb.open": "放大查看（双击 · 审阅页按 V）", "lb.fit": "原始尺寸 / 适应窗口", "lb.full": "浏览器全屏", "lb.close": "关闭（Esc）", "lb.prev": "上一个（←）", "lb.next": "下一个（→）",
     title: "aco_lw 控制台", memory: "内存", project: "项目", detail: "详情", projects: "项目",
     "tab.bench": "Benchmark", "bench.title": "Benchmark 运行", "bench.compare": "对比所选",
-    "bench.hint": "va bench 的运行记录。勾选同一个用例的两三次运行，并排对比（最优值标绿）。",
+    "bench.hint": "va bench 的运行记录。勾选同一个用例的二至四次运行，并排对比（最优值标绿）。",
     "bench.allcases": "全部用例", "bench.empty": "还没有运行——va bench run 用例", "bench.when": "开始时间", "bench.case": "用例",
     "bench.brain": "大脑", "bench.pick": "审阅方式", "bench.running": "运行中", "bench.pickruns": "先勾选一次或几次运行",
     "bench.cmp": "并排对比", "bench.delivered": "交付", "bench.judge": "Judge 评分", "bench.sheets": "小样表",
@@ -1800,7 +1800,7 @@ function renderBenchList(){
     <td>${esc(r.case)}</td><td><b>${esc(r.brain)}</b></td><td>${esc(r.pick ?? "")}</td>
     ${BENCH_COLS.map(c => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`).join("") + `</table>`;
 }
-function benchToggle(run, on){ benchSel = on ? [...new Set([...benchSel, run])].slice(-3) : benchSel.filter(x => x !== run); }
+function benchToggle(run, on){ benchSel = on ? [...new Set([...benchSel, run])].slice(-4) : benchSel.filter(x => x !== run); }
 $("#bench-case").onchange = e => { benchCase = e.target.value; renderBenchList(); };
 $("#bench-cmp").onclick = () => benchSel.length ? benchOpen(benchSel) : toast(t("bench.pickruns"), true);
 async function benchOpen(runs){

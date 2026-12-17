@@ -67,7 +67,10 @@ def run_detail(name: str, store: Store, data_dir: Path) -> dict:
         else []
     )
     rounds = []
-    for r in sorted(store.rounds(info["project_id"]), key=lambda r: r["created"]):
+    for r in sorted(
+        (store.rounds(info["project_id"]) if info.get("project_id") else []),
+        key=lambda r: r["created"],
+    ):
         tasks = []
         for t in store.round_tasks(r["id"]):
             p = t["params"] or {}
@@ -105,7 +108,22 @@ def run_detail(name: str, store: Store, data_dir: Path) -> dict:
         )
     return {
         "run": name,
-        "info": {k: info.get(k) for k in ("brain", "project_id", "started", "ended", "wall_s")},
+        "info": {
+            k: info.get(k)
+            for k in (
+                "brain",
+                "project_id",
+                "started",
+                "ended",
+                "wall_s",
+                "outcome",
+                "domain",
+                "harness",
+                "error",
+                "prompt_mode",
+                "requested_model",
+            )
+        },
         "case": info["case"],
         "score": score,
         "row": _row(score) if score else None,

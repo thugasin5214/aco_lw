@@ -115,6 +115,7 @@ def collect(run_dir: Path, store: Store, lora_bases: dict[str, str] | None = Non
     for prod in store.productions(pid):
         for a in store.artifacts(prod["id"]):
             llm_s += float(((a["meta"] or {}).get("llm") or {}).get("seconds") or 0)
+
     def _exec(t: dict) -> float:
         m = t["metrics"] or {}
         if m.get("exec_s"):

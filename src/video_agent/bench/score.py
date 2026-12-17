@@ -71,6 +71,8 @@ def score(
     store = Store(cfg.db_path, cfg.jobs_dir)
     info = json.loads((run_dir / "run.json").read_text())
     case = info["case"]
+    if case.get("production"):
+        return score_plan(run_dir, cfg, store, info, use_judge, judge_model, keep_judge, old)
     # one folder per run (VAHBench reads the levels above harness/model as a group label)
     export_root = cfg.data_dir / "bench" / "export" / run_dir.name
     dest = exporter.export(run_dir, store, export_root)
@@ -133,5 +135,57 @@ def score(
         )
 
     m["export_dir"] = str(dest)
+    (run_dir / "score.json").write_text(json.dumps(m, ensure_ascii=False, indent=2))
+    return m
+
+
+def score_plan(run_dir, cfg, store, info, use_judge, judge_model, keep_judge, old) -> dict:
+    """Plan-only case: storyboard metrics and the plan judge (nothing was rendered)."""
+    from . import plan as P
+
+    case = info["case"]
+    prods = store.productions(info["project_id"])
+    m: dict = {"kind": "plan", "brain": info.get("brain")}
+    if not prods:
+        m["error"] = "no production was created"
+    else:
+        pid = prods[0]["id"]
+        data = P.collect(store, pid)
+        (run_dir / "plan.json").write_text(json.dumps(data, ensure_ascii=False, indent=1))
+        t = case.get("target") or {}
+        target = (t.get("episodes") or 1) * (t.get("seconds_per_episode") or 0)
+        m["production_id"] = pid
+        m["stages"] = {k: bool(v) for k, v in data.items() if not k.startswith("_")}
+        m["llm"] = data.get("_llm")
+        m["stage_errors"] = data.get("_errors")
+        m["storyboard"] = P.metrics(data, target)
+        src = Path(case["production"]["source"])
+        src = src if src.is_absolute() else ROOT / src
+        if src.is_file() and m["storyboard"].get("shots"):
+            # against the story itself: an adaptation that dropped lines must not hide it
+            m["storyboard"]["source_lines_kept"] = P.source_lines_kept(src.read_text(), data)
+        if keep_judge and old.get("judge"):
+            m["judge"] = old["judge"]
+        elif use_judge and data.get("storyboard"):
+            src = Path(case["production"]["source"])
+            src = src if src.is_absolute() else ROOT / src
+            m["judge"] = P.judge_plan(
+                case, src.read_text(), data, m["storyboard"], run_dir / "judge",
+                cfg.claude_cmd, judge_model,
+            )  # fmt: skip
+        if case["production"].get("stop_at") == "keyframes":
+            sheets = P.contact_sheets(store, pid, data, run_dir / "keyframes")
+            m["keyframes"] = P.keyframe_metrics(data, sheets)
+            if keep_judge and old.get("keyframe_judge"):
+                m["keyframe_judge"] = old["keyframe_judge"]
+            elif use_judge and sheets["shots"]:
+                m["keyframe_judge"] = P.judge_keyframes(
+                    data, sheets, run_dir / "keyframes", cfg.claude_cmd, judge_model
+                )
+    events = [
+        json.loads(x) for x in (run_dir / "events.jsonl").read_text().splitlines() if x.strip()
+    ]
+    m["wall_s"] = info.get("wall_s")
+    m["plan_done"] = any(e["kind"] == "plan_done" for e in events)
     (run_dir / "score.json").write_text(json.dumps(m, ensure_ascii=False, indent=2))
     return m

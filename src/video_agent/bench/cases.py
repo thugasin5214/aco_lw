@@ -90,6 +90,18 @@ class Limits(BaseModel):
     hours: float = 6
 
 
+class ProductionPlan(BaseModel):
+    """A plan-only case: the runner starts a production from a long source text, approves every
+    planning stage, and stops at `stop_at` (left unapproved, so nothing after it is rendered).
+    The brain under test writes the plan: its skill stages run on that backend."""
+
+    model_config = ConfigDict(extra="forbid")
+    workflow: str = "novel-to-series"
+    source: str  # text file, relative to the repository root
+    settings: dict = {}
+    stop_at: str = "storyboard"
+
+
 class Case(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
@@ -106,6 +118,8 @@ class Case(BaseModel):
     sampling: Literal["draft", "preview", "standard"] = "draft"
     # VAHBench's prompt folder name (prompt_01_...) for export; ours get prompt_<id>
     prompt_dir: str | None = None
+    # plan-only production case (see ProductionPlan); the brief is then only shown to the judge
+    production: ProductionPlan | None = None
 
     @property
     def folder(self) -> str:

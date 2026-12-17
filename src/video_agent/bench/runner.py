@@ -25,7 +25,10 @@ from .cases import Case
 log = logging.getLogger(__name__)
 
 TERMINAL = {"done", "failed", "cancelled"}
+LIVE_TASK = ("draft", "validated", "waiting_memory", "submitted", "running")
 POLL_S = 5.0
+MAX_NUDGES = 2  # standard answers sent when the agent stops to wait for the user
+MAX_REDOS = 3  # invalid stage results redone per stage before the run counts it as failed
 SETTLE_S = 60.0  # nothing left to do for this long after the last run ended → finished
 
 
@@ -60,6 +63,10 @@ class Runner:
         self.t0 = 0.0
         self.fired: set[int] = set()
         self.answered: set = set()
+        self.redos: dict = {}
+        self.gave_up: set = set()
+        self.nudges = 0
+        self.nudged: set = set()
         self.decided: set[str] = set()  # rounds the user has reviewed
         self.rejects: dict[str, int] = {}  # per item: how often the user rejected it
         self.scripted = 0  # scripted rejections used
@@ -324,11 +331,21 @@ class Runner:
         for p in self.store.productions(self.project_id):
             if p["state"] != "active":
                 continue
+            stop = self.case.production.stop_at if self.case.production else None
             for a in self.store.artifacts(p["id"], None, "review", "invalid"):
                 if a["round_id"] or a["id"] in self.answered:
                     continue
+                if a["stage"] == stop and a["status"] == "review":
+                    continue  # the plan under test: left for scoring, never approved
                 self.answered.add(a["id"])
                 action = "approve" if a["status"] == "review" else "redo"
+                if action == "redo":
+                    # a stage that keeps coming back invalid is a failure, not a loop
+                    n = self.redos.get((p["id"], a["stage"], a["key"]), 0)
+                    if n >= MAX_REDOS:
+                        self.gave_up.add((p["id"], a["stage"]))
+                        continue
+                    self.redos[(p["id"], a["stage"], a["key"])] = n + 1
                 self.event("review", stage=a["stage"], key=a["key"], action=action)
                 self.post(
                     f"/api/productions/{p['id']}/review",
@@ -370,10 +387,7 @@ class Runner:
     def _busy(self) -> bool:
         if any(r["status"] not in TERMINAL for r in self.runs()):
             return True
-        if any(
-            t["state"] in ("draft", "validated", "waiting_memory", "submitted", "running")
-            for t in self.tasks()
-        ):
+        if any(t["state"] in LIVE_TASK for t in self.tasks()):
             return True
         for p in self.store.productions(self.project_id):
             if p["state"] == "active" and any(
@@ -390,12 +404,18 @@ class Runner:
         limit = self.case.limits.hours * 3600
         idle_since: float | None = None
         try:
-            ups = self._attachments()
-            self.event("user", text=self.case.brief.strip(), why="brief", attachments=ups)
-            self.post(
-                "/api/chat",
-                {"text": self.case.brief.strip() + self.case.delivery_note(), "attachments": ups},
-            )
+            if self.case.production:
+                self._start_production()
+            else:
+                ups = self._attachments()
+                self.event("user", text=self.case.brief.strip(), why="brief", attachments=ups)
+                self.post(
+                    "/api/chat",
+                    {
+                        "text": self.case.brief.strip() + self.case.delivery_note(),
+                        "attachments": ups,
+                    },
+                )
             while True:
                 time.sleep(POLL_S)
                 self._answer_pending()
@@ -405,12 +425,21 @@ class Runner:
                     for r in self.runs():
                         if r["status"] not in TERMINAL:
                             self.post(f"/api/runs/{r['id']}/cancel", {})
+                    # renders the run queued would otherwise go on for hours after it ended
+                    for rnd in self.store.rounds(self.project_id):
+                        if any(t["state"] in LIVE_TASK for t in self.store.round_tasks(rnd["id"])):
+                            self.post(f"/api/rounds/{rnd['id']}/stop", {})
                     break
                 pending_steer = len(self.fired) < len(self.case.user.steer)
+                if self._plan_done():
+                    break
                 if self._busy() or (pending_steer and not self._all_steer_unreachable()):
                     idle_since = None
                     continue
                 idle_since = idle_since or time.time()
+                if self._nudge_waiting():
+                    idle_since = None
+                    continue
                 if time.time() - idle_since > SETTLE_S:
                     break
         finally:
@@ -421,6 +450,78 @@ class Runner:
         info["wall_s"] = round(info["ended"] - self.t0, 1)
         (self.dir / "run.json").write_text(json.dumps(info, ensure_ascii=False, indent=2))
         return self.dir
+
+    def _start_production(self) -> None:
+        """Plan-only case: start the production; its skill stages run on the brain under test."""
+        from ..config import ROOT
+
+        plan = self.case.production
+        src = Path(plan.source)
+        text = (src if src.is_absolute() else ROOT / src).read_text()
+        settings = dict(plan.settings)
+        if self.brain != "local":
+            settings["llm"] = self.brain
+        self.event("production", workflow=plan.workflow, chars=len(text), settings=settings)
+        prod = self.post(
+            "/api/productions",
+            {
+                "workflow": plan.workflow,
+                "title": self.case.title,
+                "inputs": {"source": text},
+                "settings": settings,
+                "project_id": self.project_id,
+            },
+        )
+        self.production_id = prod.get("id")
+
+    def _plan_done(self) -> bool:
+        """The stop stage has a result waiting for review: pause there (nothing is shot)."""
+        plan = self.case.production
+        pid = getattr(self, "production_id", None)
+        if not plan or not pid:
+            return False
+        live = [
+            a
+            for a in self.store.artifacts(pid, plan.stop_at)
+            if a["status"] not in ("superseded", "rejected")
+        ]
+        # done once it has a result (or failed for good); invalid ones are being redone
+        gave_up = (pid, plan.stop_at) in self.gave_up
+        if gave_up or (
+            live and not any(a["status"] in ("queued", "running", "invalid") for a in live)
+        ):
+            if "plan_done" not in self.answered:
+                self.answered.add("plan_done")
+                self.event("plan_done", stage=plan.stop_at, gave_up=gave_up)
+                self.post(f"/api/productions/{pid}/pause", {})
+            return True
+        return False
+
+    def _nudge_waiting(self) -> bool:
+        """The agent ended its turn waiting for the user (e.g. "approve the plan?") and nothing
+        was rendered yet: the scripted user gives its standard answer, at most MAX_NUDGES times."""
+        if self.case.production or not self.case.user.answer or self.nudges >= MAX_NUDGES:
+            return False
+        runs = self.runs()
+        if not runs or self.tasks():
+            return False
+        last = runs[-1]
+        if last["id"] in self.nudged:
+            return False
+        reply = next(
+            (
+                m["content"]
+                for m in reversed(self.store.agent_msgs(last["id"]))
+                if m["role"] == "assistant" and not m["tool_calls"] and m["content"]
+            ),
+            "",
+        )
+        if not reply:
+            return False
+        self.nudged.add(last["id"])
+        self.nudges += 1
+        self.say(self.case.user.answer, "agent waiting for the user")
+        return True
 
     def _all_steer_unreachable(self) -> bool:
         """Remaining steers wait for milestones that can no longer come (the work is over)."""

@@ -423,7 +423,12 @@ def bench_score(
     cfg = config.load()
     run_dir = cfg.data_dir / "bench" / "runs" / run
     m = do_score(run_dir, cfg, judge, faces, vahbench, judge_model, keep_judge)
-    keep = {k: m[k] for k in ("case", "brain", "time", "loops", "self_review", "loras")}
+    if m.get("kind") == "plan":  # plan-only case: no renders, its own summary
+        keys = ("brain", "production_id", "stages", "stage_errors", "storyboard", "keyframes")
+        keep = {k: m.get(k) for k in keys}
+        keep["keyframe_judge"] = (m.get("keyframe_judge") or {}).get("summary")
+    else:
+        keep = {k: m[k] for k in ("case", "brain", "time", "loops", "self_review", "loras")}
     keep["judge_overall"] = ((m.get("judge") or {}).get("overall") or {}).get("score")
     typer.echo(json.dumps(keep, ensure_ascii=False, indent=2))
 
