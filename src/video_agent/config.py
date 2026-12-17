@@ -114,6 +114,9 @@ class Settings:
     templates_dir: Path = field(default_factory=lambda: ROOT / "templates")
     skills_dir: Path = field(default_factory=lambda: ROOT / "skills")
     workflows_dir: Path = field(default_factory=lambda: ROOT / "workflows")
+    # checkout of local-assistant-bench (paperwork / documents / writing benchmarks), run by the
+    # one-click suite; default: next to this repository
+    bench_lab_dir: Path = field(default_factory=lambda: ROOT.parent / "local-assistant-bench")
     # set by load(): the settings window writes back here (None in tests = nothing written)
     config_path: Path | None = None
 

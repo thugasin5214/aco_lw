@@ -1156,6 +1156,59 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
         except KeyError:
             raise HTTPException(404, f"no bench run {name}") from None
 
+    # ---- one-click benchmark suite (bench/suite.py) ----
+    @app.get("/api/bench/suite")
+    def bench_suite() -> dict:
+        from ..bench import suite
+
+        recent = suite.listing(12, cfg)
+        return {
+            "catalog": suite.catalog(cfg),
+            "groups": suite.GROUPS,
+            "active": suite.active(cfg),
+            "suites": recent,
+            "compare": suite.compare_rows([x for x in recent if x.get("state") != "running"][:6]),
+        }
+
+    @app.post("/api/bench/suite/plan")
+    def bench_suite_plan(
+        model: str = Body("", embed=True),
+        only: list[str] | None = Body(None, embed=True),  # noqa: B008
+        agents: list[str] | None = Body(None, embed=True),  # noqa: B008
+    ) -> dict:
+        from ..bench import suite
+
+        try:
+            return suite.plan(model, only or None, agents or ["local"], cfg)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+
+    @app.post("/api/bench/suite/run")
+    def bench_suite_run(
+        request: Request,
+        model: str = Body("", embed=True),
+        only: list[str] | None = Body(None, embed=True),  # noqa: B008
+        agents: list[str] | None = Body(None, embed=True),  # noqa: B008
+        restore: bool = Body(True, embed=True),
+    ) -> dict:
+        local_only(request)
+        from ..bench import suite
+
+        try:
+            return suite.spawn(model, only or None, agents or ["local"], restore, cfg)
+        except (ValueError, RuntimeError) as e:
+            raise HTTPException(409, str(e)) from None
+
+    @app.post("/api/bench/suite/stop")
+    def bench_suite_stop(request: Request) -> dict:
+        local_only(request)
+        from ..bench import suite
+
+        try:
+            return suite.stop(cfg=cfg)
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from None
+
     @app.get("/api/bench/file/{name}/{rel:path}")
     def bench_file(name: str, rel: str) -> FileResponse:
         from ..bench.view import file_path

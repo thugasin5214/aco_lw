@@ -384,6 +384,8 @@ uv run va bench report                       # 汇总表：data/bench/report.md
   - 台词按原文里引号中的句子计数（`source_lines_kept`），改编阶段删掉的台词也算漏掉。阶段结果无效时最多重做 3 次，之后这次运行判为失败（评分里有 `stage_errors`）。
   - `stop_at: keyframes`（例如 `s15-ensemble-keyframes`，novel-to-film，5 个固定人物）：出定妆图、场景图和每个镜头的定帧，仍然不出视频。评分另外生成拼图（每张定帧下面放该镜头人物的定妆图），再由定帧评审（Claude Code 看图）把每张定帧里的每个人标成 same / different / absent / unsure，单人镜头和多人镜头的长相一致率分开统计；还有定妆评审（人物之间能不能区分，脸够不够大，能不能当参考）。
 
+
+**一键跑基准**（控制台 Benchmark 页，或 `uv run python -m video_agent.bench.suite list|plan|run|status|stop|compare`）：选一个本地模型和要跑的项目，aco 加载这个模型，依次跑完再切回原模型。视频项目就是 `va bench run`。文书、长文档、写作三项调用本机的 [local-assistant-bench](https://github.com/thugasin5214/local-assistant-bench)（`bench_lab_dir`，默认在本仓库旁边），用 `uv run` 跑，连到 aco 加载模型的那个服务（LM Studio，`mlx:` 模型则是 MLX 服务），并以 `/api/system` 为守卫：aco 正在渲染时本地试验不会开始。只有在要求时才会联网：Codex / Claude Code 作为文书对照（`--agents`），以及评审（`--judges`；长文档和写作由 Claude 评分，`none` 表示只生成答案、不评分）。结果在 `data/bench/suites/<suite>/`。
 ## 4. 资源与内存策略（自动执行）
 
 | 情况 | 系统行为 |

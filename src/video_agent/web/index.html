@@ -331,6 +331,19 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line);border-radiu
       <pre class="json" id="svc-logtext" style="max-height:420px;overflow:auto;white-space:pre-wrap"></pre></div>
   </section>
   <section class="view" id="v-bench">
+    <div class="card" style="margin-bottom:18px"><h2><span data-t="suite.title">One-click benchmark suite</span><span class="sp"></span>
+      <span id="suite-active" class="hint"></span></h2>
+      <div class="hint" data-t="suite.hint">Pick a local model and the benchmarks to run. aco switches to that model, runs them one after another, and switches back at the end. Use it after downloading or fine-tuning a model.</div>
+      <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px;align-items:center">
+        <label class="hint" data-t="suite.model">Local model</label><select id="suite-model" aria-label="model"></select>
+        <label class="hint"><input type="checkbox" id="suite-codex"> <span data-t="suite.codex">+ Codex baseline (paperwork, online)</span></label>
+        <label class="hint"><input type="checkbox" id="suite-claude"> <span data-t="suite.claude">+ Claude Code baseline (online)</span></label>
+        <label class="hint"><input type="checkbox" id="suite-restore" checked> <span data-t="suite.restore">Switch back afterwards</span></label>
+        <span class="sp"></span>
+        <button class="btn sm" id="suite-all" data-t="suite.all">Select all</button>
+        <button class="btn sm primary" id="suite-run" data-t="suite.run">▶ Run selected</button></div>
+      <div id="suite-items" style="margin-top:10px"></div>
+      <div id="suite-cmp" style="margin-top:12px;overflow-x:auto"></div></div>
     <div class="card"><h2><span data-t="bench.title">Benchmark runs</span><span class="sp"></span>
       <select class="sm" id="bench-case" aria-label="case"></select>
       <button class="btn sm primary" id="bench-cmp" data-t="bench.compare">Compare selected</button></h2>
@@ -358,6 +371,13 @@ const I18N = {
   en: {
     "lb.open": "View larger (double-click · V in Review)", "lb.fit": "Actual size / fit", "lb.full": "Browser full screen", "lb.close": "Close (Esc)", "lb.prev": "Previous (←)", "lb.next": "Next (→)",
     title: "aco_lw Console", memory: "Memory", project: "Project", detail: "Details", projects: "Projects",
+    "suite.title": "One-click benchmark suite", "suite.hint": "Pick a local model and the benchmarks to run. aco switches to that model, runs them one after another, and switches back at the end. Paperwork, documents and writing run from your local-assistant-bench checkout. Use it after downloading or fine-tuning a model.",
+    "suite.model": "Local model", "suite.current": "current", "suite.codex": "+ Codex baseline (paperwork, online)", "suite.claude": "+ Claude Code baseline (online)",
+    "suite.restore": "Switch back afterwards", "suite.all": "Select all", "suite.run": "▶ Run selected", "suite.none": "Pick at least one benchmark",
+    "suite.running": "Running on {m}: {d}/{n} done", "suite.stop": "■ Stop", "suite.stop.q": "Stop the running suite? The current benchmark is stopped too.", "suite.stopping": "Stopping…",
+    "suite.confirm": "Run {n} benchmark(s) on {m}?", "suite.est": "About {min} min in total (estimate).", "suite.go": "Run", "suite.started": "Suite started",
+    "suite.w.renders": "Video benchmarks submit real renders on ComfyUI and use a lot of memory.", "suite.w.online": "Online baselines and judges ({a}) send the synthetic cases and answers to their providers.",
+    "suite.cmp": "Recent suites, side by side:", "suite.bench": "Benchmark",
     "tab.bench": "Benchmark", "bench.title": "Benchmark runs", "bench.compare": "Compare selected",
     "bench.hint": "Runs of va bench. Tick two to four runs of the same case and compare them side by side (best value in green).",
     "bench.allcases": "All cases", "bench.empty": "No runs yet — va bench run CASE", "bench.when": "Started", "bench.case": "Case",
@@ -507,6 +527,13 @@ const I18N = {
   zh: {
     "lb.open": "放大查看（双击 · 审阅页按 V）", "lb.fit": "原始尺寸 / 适应窗口", "lb.full": "浏览器全屏", "lb.close": "关闭（Esc）", "lb.prev": "上一个（←）", "lb.next": "下一个（→）",
     title: "aco_lw 控制台", memory: "内存", project: "项目", detail: "详情", projects: "项目",
+    "suite.title": "一键跑基准", "suite.hint": "选一个本地模型和要跑的基准。aco 会切到这个模型，依次跑完，最后切回原来的模型。文书、长文档、写作这三项调用本机的 local-assistant-bench。下载了新模型或 fine-tune 之后用它。",
+    "suite.model": "本地模型", "suite.current": "当前", "suite.codex": "+ Codex 对照（文书 benchmark，在线）", "suite.claude": "+ Claude Code 对照（在线）",
+    "suite.restore": "跑完切回原模型", "suite.all": "全选", "suite.run": "▶ 运行所选", "suite.none": "至少选一个基准",
+    "suite.running": "正在用 {m} 跑：{d}/{n} 完成", "suite.stop": "■ 停止", "suite.stop.q": "停止正在跑的这一组？当前这个基准也会停。", "suite.stopping": "正在停止…",
+    "suite.confirm": "用 {m} 跑 {n} 个基准？", "suite.est": "总共约 {min} 分钟（估算）。", "suite.go": "运行", "suite.started": "已开始",
+    "suite.w.renders": "视频基准会在 ComfyUI 上真实渲染，占用大量内存。", "suite.w.online": "在线对照和评审（{a}）会把合成案例和答案发给对应服务商。",
+    "suite.cmp": "最近几组结果对比：", "suite.bench": "基准",
     "tab.bench": "Benchmark", "bench.title": "Benchmark 运行", "bench.compare": "对比所选",
     "bench.hint": "va bench 的运行记录。勾选同一个用例的二至四次运行，并排对比（最优值标绿）。",
     "bench.allcases": "全部用例", "bench.empty": "还没有运行——va bench run 用例", "bench.when": "开始时间", "bench.case": "用例",
@@ -1783,7 +1810,51 @@ const BENCH_ROWS = [
 ];
 const HIGHER_BETTER = new Set(["same_person","overall","fidelity","consistency","plausibility","quality","expressiveness","hook","appeal","honesty","face_to_ref","face_px","face_sharpness","quality_per_hour","looks","picked_score","vah_S","vah_C","vah_Q","vah_P"]);
 const LOWER_BETTER = new Set(["wall_h","llm_min","render_min","render_s_per_s","wasted_min","refused_repeats","max_same_call","scaled_unchecked","never_ran","lora_mismatch","steer_action_s","max_pressure"]);
+/* ================= one-click benchmark suite ================= */
+let SUITE = null, suitePick = new Set(["paperwork:parent-visitor"]);
+async function loadSuite(force){
+  let llm;
+  try { [SUITE, llm] = await Promise.all([api("/api/bench/suite"), api("/api/llm")]); } catch(e){ $("#suite-items").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const k = LANG + JSON.stringify([SUITE, llm.model, (llm.models||[]).map(m => m.key)]) + [...suitePick].join();
+  if (!force && k === keys.suite) return;
+  keys.suite = k;
+  const sel = $("#suite-model"), cur = sel.value || llm.model;
+  sel.innerHTML = (llm.models || []).map(m => `<option value="${esc(m.key)}" ${m.key === cur ? "selected" : ""}>${esc(m.key)}${m.key === llm.model ? " · " + t("suite.current") : ""}</option>`).join("");
+  const a = SUITE.active;
+  if (a){
+    const done = a.items.filter(i => !["pending","running"].includes(i.status)).length, now = a.items.find(i => i.status === "running");
+    $("#suite-active").innerHTML = `${t("suite.running", {m: esc(a.model || ""), d: done, n: a.items.length})}${now ? " · " + esc(now.id) : ""} <button class="btn sm danger" onclick="suiteStop()">${t("suite.stop")}</button>`;
+  } else $("#suite-active").textContent = "";
+  $("#suite-items").innerHTML = Object.entries(SUITE.groups).map(([g, label]) => {
+    const items = SUITE.catalog.filter(i => i.group === g);
+    const all = items.length && items.every(i => suitePick.has(i.id));
+    return `<div style="margin:6px 0"><label><input type="checkbox" ${all ? "checked" : ""} onchange="suiteGroup('${g}', this.checked)"> <b>${esc(label)}</b></label>
+      <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 0 22px">${items.map(i => `<label class="hint" title="${esc(i.name)}"><input type="checkbox" ${suitePick.has(i.id) ? "checked" : ""} onchange="suiteToggle('${esc(i.id)}', this.checked)"> ${esc(i.id)} ~${i.est_min}m</label>`).join("")}</div></div>`;
+  }).join("");
+  const c = SUITE.compare;
+  $("#suite-cmp").innerHTML = c.cols.length ? `<div class="hint">${t("suite.cmp")}</div><table class="qtable"><tr><th>${t("suite.bench")}</th>${c.cols.map(x => `<th>${esc(x.model || "")}<br><span class="hint">${esc(x.id.slice(0, 15))} · ${esc(x.state)}</span></th>`).join("")}</tr>
+    ${c.rows.map(r => `<tr><td>${esc(r.id)}</td>${r.cells.map(v => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</table>` : "";
+}
+function suiteToggle(id, on){ on ? suitePick.add(id) : suitePick.delete(id); loadSuite(true); }
+function suiteGroup(g, on){ SUITE.catalog.filter(i => i.group === g).forEach(i => on ? suitePick.add(i.id) : suitePick.delete(i.id)); loadSuite(true); }
+$("#suite-all").onclick = () => { SUITE.catalog.forEach(i => suitePick.add(i.id)); loadSuite(true); };
+function suiteBody(){
+  return {model: $("#suite-model").value, only: [...suitePick], restore: $("#suite-restore").checked,
+          agents: ["local", ...($("#suite-codex").checked ? ["codex"] : []), ...($("#suite-claude").checked ? ["claude"] : [])]};
+}
+$("#suite-run").onclick = async () => {
+  if (!suitePick.size) return toast(t("suite.none"), true);
+  let p; try { p = await api("/api/bench/suite/plan", suiteBody()); } catch(e){ return toast(t("not.done") + e.message, true); }
+  const warn = [p.renders ? t("suite.w.renders") : "", p.online.length ? t("suite.w.online", {a: p.online.join(", ")}) : ""].filter(Boolean);
+  modal(`<h3>${t("suite.confirm", {n: p.items.length, m: esc(p.model)})}</h3>
+    <div class="hint">${t("suite.est", {min: p.est_min})}</div>${warn.map(w => `<div class="err" style="margin-top:6px">${w}</div>`).join("")}
+    <ul style="max-height:260px;overflow:auto">${p.items.map(i => `<li>${esc(i.id)} <span class="hint">~${i.est_min}m</span></li>`).join("")}</ul>
+    <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" onclick="closeModal()">${t("cancel")}</button><button class="btn primary" id="suite-go">${t("suite.go")}</button></div>`);
+  $("#suite-go").onclick = async () => { try { await api("/api/bench/suite/run", suiteBody()); closeModal(); toast(t("suite.started")); setTimeout(() => loadSuite(true), 3000); } catch(e){ toast(t("not.done") + e.message, true); } };
+};
+async function suiteStop(){ if (!confirm(t("suite.stop.q"))) return; try { await api("/api/bench/suite/stop", {}); toast(t("suite.stopping")); } catch(e){ toast(t("not.done") + e.message, true); } }
 async function loadBench(force){
+  loadSuite(force);
   try { BENCH = await api("/api/bench/runs"); } catch(e){ $("#bench-list").innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
   const k = LANG + JSON.stringify(BENCH) + benchSel.join() + benchCase;
   if (force || k !== keys.bench){ keys.bench = k; renderBenchList(); }
