@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "id": "ontario-insurance",
+  "version": "0.1.0",
+  "name": {"en": "Insurance", "zh": "保险助手"},
+  "description": {"en": "Standalone Ontario auto/home shopping. Live adapters pending.", "zh": "独立安省车房险助手；真实网站自动询价尚未接通。"},
+  "ui_url": "http://127.0.0.1:8791/",
+  "permissions": ["external_ui"]
+}

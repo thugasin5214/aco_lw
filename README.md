@@ -39,3 +39,7 @@ uv run pytest · uv run ruff check
 Runtime data (SQLite, per-task manifests and outputs, baseline packs, uploads) lives in `data/` and is not tracked by git.
 
 Document preparation: [scoped file, download, clock and PDF tools](docs/document-tools.md).
+
+## Tab plugins and insurance agent
+
+[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). The synthetic shopping demo is runnable; live insurance website automation is not connected yet.

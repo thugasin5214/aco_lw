@@ -81,6 +81,10 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
     registry = studio.orch.registry
     app = FastAPI(title="aco_lw 控制台", docs_url=None, redoc_url=None)
 
+    from ..plugins import router as plugin_router
+
+    app.include_router(plugin_router(cfg.data_dir))
+
     def slim(t: dict) -> dict:
         return {k: t.get(k) for k in TASK_KEYS}
 

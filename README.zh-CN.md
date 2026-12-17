@@ -39,3 +39,7 @@ uv run pytest · uv run ruff check
 运行数据（SQLite、每任务 manifest 与产物、基准包、上传的参考图）在 `data/`，不进 git。
 
 文档准备：[受限文件操作、下载、时钟与 PDF 工具](docs/document-tools.md)。
+
+## Tab 插件与保险助手
+
+[插件安装与激活](docs/tab-plugins.md) · [独立安省保险 Agent](packages/insurance-agent/README.md)。模拟询价与比价已可运行；真实保险网站自动询价尚未接通。
