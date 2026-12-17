@@ -11,7 +11,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .compare import compare
 from .models import CaseInput, Model, Quote
-from .providers import PROVIDERS, plan
+from .providers import PROVIDERS, coverage, plan
 from .store import Store
 from .workflow import FakeAdapter, demo_case, run_workflow
 
@@ -101,6 +101,10 @@ def create_app(data_dir: Path | None = None):
     def intake_script():
         return FileResponse(Path(__file__).with_name("intake.js"), media_type="text/javascript")
 
+    @app.get("/channels.js")
+    def channels_script():
+        return FileResponse(Path(__file__).with_name("channels.js"), media_type="text/javascript")
+
     @app.post("/api/intake/text")
     def intake_text(payload: IntakeText):
         from .intake import suggest
@@ -134,6 +138,14 @@ def create_app(data_dir: Path | None = None):
             raise HTTPException(422, str(exc)) from exc
         return {"text": extracted, **suggest(extracted)}
 
+    @app.post("/api/quote-evidence/image")
+    async def quote_evidence(request: Request):
+        """OCR a quote result screenshot; returns text and dollar amounts to confirm."""
+        from .intake import quote_amounts
+
+        recognized = await intake_image(request)
+        return {"text": recognized["text"], "amounts": quote_amounts(recognized["text"])}
+
     @app.get("/api/draft")
     def get_draft():
         return store.get_draft()
@@ -156,6 +168,11 @@ def create_app(data_dir: Path | None = None):
     @app.get("/api/providers")
     def providers():
         return PROVIDERS
+
+    @app.get("/api/coverage")
+    def market_coverage(channels: str | None = None):
+        ids = [c for c in channels.split(",") if c] if channels is not None else None
+        return coverage(ids)
 
     @app.post("/api/demo")
     def demo():

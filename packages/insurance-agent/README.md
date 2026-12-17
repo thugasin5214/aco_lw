@@ -2,9 +2,11 @@
 
 An independent local package: no ACO, ComfyUI, video model or ACO database required.
 
-**Current status:** the synthetic shopping workflow and comparison engine run end to end.
-Real provider discovery, browser form filling and live quoting are **not connected to this
-service yet**. The portable `../../skills/ontario-insurance/SKILL.md` guides a separately
+**Current status:** real quotes are collected through **assisted channels**: the page lists
+verified Ontario quote channels with the share of the auto market each reaches, prepares the
+answers from your saved profile, and imports the quote you get (screenshot recognized locally,
+or numbers typed in). The service never fills or submits a provider form itself; automated
+browser quoting is not connected. The portable `../../skills/ontario-insurance/SKILL.md` guides a separately
 available browser-capable agent. Preparing a handoff does not launch that agent.
 
 ## Run
@@ -68,8 +70,34 @@ the first entry; other household members/vehicles can be entered using the repea
 
 Demo data is never prefilled into a new personal draft. **Load demo information** asks before
 replacing the draft. **Run demo without changing my information** leaves the form intact.
-Demo-marked cases cannot be handed to real providers. Real quoting is still unavailable and
-its button remains disabled; the form can save information or run explicitly simulated quotes.
+Demo-marked cases cannot be handed to real providers.
+
+## Real quotes and insurer coverage
+
+**Quote channels & insurer coverage** lists the channels and, for the ticked ones, the share of
+Ontario private auto premium they can quote. Shares are FSRA's published 2025 figures by
+insurance company (`ontario_auto_market.json`, from the FSRA auto rate approvals database).
+Each channel-to-company mapping carries a basis:
+
+| Basis | Meaning | Counted in |
+|---|---|---|
+| `official_site` | The insurer's own site quotes Ontario online; FSRA lists that site for the company | confirmed |
+| `named_partner` | The channel's public page names the insurer; the list is partial | confirmed |
+| `inferred` | Brand/ownership mapping not printed by FSRA (Aviva Direct, RBC) | possible (estimate) |
+| `upper_bound` | Insurers an independent broker *could* place; each brokerage has only some | possible (estimate) |
+
+As of 2026-12-17: the nine insurer websites confirm about 49% of the market; adding Ratehub's
+named partners gives about 57%; with inferred mappings and the broker upper bound, about 96%.
+Most of the remainder of Intact, Aviva and Definity (Economical) is sold only through brokers.
+RATESDOTCA refuses automated reading of its partner list, so it counts as 0%. No public
+per-insurer share exists for Ontario home insurance; channels only mark whether they quote home.
+
+`insurance-agent channels` and `insurance-agent coverage --channels td,belairdirect` print the
+same data. To get a quote: save the profile, open **Get a real quote**, choose a channel, tick
+consent and **Prepare answers** (a checklist from your profile plus the official link), fill the
+official form yourself, then import the result. A quote ranks only when the total includes all
+taxes and fees, conditions were checked, and its coverage matches your selected coverage;
+otherwise it is stored and listed under exceptions.
 
 ## ACO tab
 
@@ -121,8 +149,8 @@ assessment of which coverage the household should buy.
 
 `ProviderAdapter` exposes `discover(case)` and `quote(provider, case)`; `run_workflow` isolates
 provider timeouts and returns events, quotes, failures and the comparison. `FakeAdapter` is
-currently the sole executing adapter. The Ratehub/RATESDOTCA catalog provides public quote
-entry links and consent-scoped browser task exports, not API integrations. A live adapter
+currently the sole executing adapter. The channel catalog (`providers.py`) provides verified
+public quote entry links and consent-scoped task exports, not API integrations. A live adapter
 must return observed coverage, source evidence and true state; it must pause for missing
 facts, authentication, CAPTCHA or consent outside the user's authorization.
 

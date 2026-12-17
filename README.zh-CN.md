@@ -42,4 +42,4 @@ uv run pytest · uv run ruff check
 
 ## Tab 插件与保险助手
 
-[插件安装与激活](docs/tab-plugins.md) · [独立安省保险 Agent](packages/insurance-agent/README.md)。模拟询价与比价已可运行；真实保险网站自动询价尚未接通。
+[插件安装与激活](docs/tab-plugins.md) · [独立安省保险 Agent](packages/insurance-agent/README.md)。真实报价通过辅助式渠道获取，并显示各保险公司的市场覆盖率；自动填写保险网站表单尚未接通。

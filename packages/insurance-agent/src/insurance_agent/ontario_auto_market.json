@@ -1,0 +1,264 @@
+{
+ "line": "auto",
+ "region": "CA-ON",
+ "basis": "FSRA private passenger automobile market share by company",
+ "year": 2025,
+ "prior_year": 2024,
+ "source": "https://autorateapprovals.fsrao.ca/",
+ "fetched_on": "2026-12-17",
+ "note": "Shares are FSRA-published figures. Companies with no 2025 share (closed, merged or inactive) are omitted.",
+ "companies": [
+  {
+   "company": "Intact Insurance Company",
+   "group": "Intact",
+   "share_pct": 9.7155,
+   "prior_share_pct": 9.7477
+  },
+  {
+   "company": "Belair Insurance Company Inc.",
+   "group": "Intact",
+   "share_pct": 9.2203,
+   "prior_share_pct": 8.26
+  },
+  {
+   "company": "Co-operators General Insurance Company",
+   "group": "Co-op",
+   "share_pct": 7.686,
+   "prior_share_pct": 7.7444
+  },
+  {
+   "company": "Security National Insurance Company",
+   "group": "TD",
+   "share_pct": 7.345,
+   "prior_share_pct": 7.2373
+  },
+  {
+   "company": "Certas Home and Auto Insurance Company",
+   "group": "Desjardins",
+   "share_pct": 7.1658,
+   "prior_share_pct": 7.8914
+  },
+  {
+   "company": "Definity Insurance Company",
+   "group": "Definity",
+   "share_pct": 6.6459,
+   "prior_share_pct": 6.7543
+  },
+  {
+   "company": "CAA Insurance Company",
+   "group": "CAA",
+   "share_pct": 6.552,
+   "prior_share_pct": 5.8626
+  },
+  {
+   "company": "Aviva Insurance Company of Canada",
+   "group": "Aviva",
+   "share_pct": 6.2866,
+   "prior_share_pct": 6.145
+  },
+  {
+   "company": "Allstate Insurance Company of Canada",
+   "group": "Allstate",
+   "share_pct": 4.8069,
+   "prior_share_pct": 4.9922
+  },
+  {
+   "company": "Aviva General Insurance Company",
+   "group": "Aviva",
+   "share_pct": 4.2054,
+   "prior_share_pct": 3.9073
+  },
+  {
+   "company": "Personal Insurance Company (The)",
+   "group": "Desjardins",
+   "share_pct": 3.3768,
+   "prior_share_pct": 3.5285
+  },
+  {
+   "company": "TD General Insurance Company",
+   "group": "TD",
+   "share_pct": 2.9809,
+   "prior_share_pct": 2.9926
+  },
+  {
+   "company": "Pembridge Insurance Company",
+   "group": "Allstate",
+   "share_pct": 2.3116,
+   "prior_share_pct": 2.4122
+  },
+  {
+   "company": "Wawanesa Mutual Insurance Company (The)",
+   "group": "Wawanesa",
+   "share_pct": 2.1359,
+   "prior_share_pct": 2.5464
+  },
+  {
+   "company": "Dominion of Canada General Insurance Company (The)",
+   "group": "Travelers",
+   "share_pct": 2.0594,
+   "prior_share_pct": 2.4742
+  },
+  {
+   "company": "Farm Mutual Reinsurance Plan Inc. (on behalf of Ontario Mutuals)",
+   "group": "FMRe",
+   "share_pct": 1.7781,
+   "prior_share_pct": 1.6532
+  },
+  {
+   "company": "Traders General Insurance Company",
+   "group": "Aviva",
+   "share_pct": 1.7397,
+   "prior_share_pct": 1.8143
+  },
+  {
+   "company": "Gore Mutual Insurance Company",
+   "group": "Gore",
+   "share_pct": 1.5171,
+   "prior_share_pct": 1.4305
+  },
+  {
+   "company": "Primmum Insurance Company",
+   "group": "TD",
+   "share_pct": 1.5169,
+   "prior_share_pct": 1.6176
+  },
+  {
+   "company": "Certas Direct Insurance Company",
+   "group": "Desjardins",
+   "share_pct": 1.1154,
+   "prior_share_pct": 1.3031
+  },
+  {
+   "company": "Commonwell Mutual Insurance Group (The)",
+   "group": "Commonwell",
+   "share_pct": 0.9542,
+   "prior_share_pct": 0.8402
+  },
+  {
+   "company": "Echelon Insurance",
+   "group": "CAA",
+   "share_pct": 0.9468,
+   "prior_share_pct": 1.0483
+  },
+  {
+   "company": "Zurich Insurance Company",
+   "group": "Zurich",
+   "share_pct": 0.8921,
+   "prior_share_pct": 0.2529
+  },
+  {
+   "company": "Zenith Insurance Company",
+   "group": "Northbridge",
+   "share_pct": 0.8479,
+   "prior_share_pct": 0.9426
+  },
+  {
+   "company": "Sonnet Insurance Company",
+   "group": "Definity",
+   "share_pct": 0.7139,
+   "prior_share_pct": 0.7537
+  },
+  {
+   "company": "Jevco Insurance Company",
+   "group": "Intact",
+   "share_pct": 0.6592,
+   "prior_share_pct": 0.6237
+  },
+  {
+   "company": "Unica Insurance Inc.",
+   "group": "Beneva",
+   "share_pct": 0.6422,
+   "prior_share_pct": 0.5291
+  },
+  {
+   "company": "S&Y Insurance Company",
+   "group": "Aviva",
+   "share_pct": 0.6011,
+   "prior_share_pct": 0.6709
+  },
+  {
+   "company": "CUMIS General Insurance Company",
+   "group": "Co-op",
+   "share_pct": 0.4821,
+   "prior_share_pct": 0.4854
+  },
+  {
+   "company": "Heartland Farm Mutual Inc.",
+   "group": "Heartland",
+   "share_pct": 0.4466,
+   "prior_share_pct": 0.45
+  },
+  {
+   "company": "SGI CANADA Insurance Services Ltd.",
+   "group": "SGI",
+   "share_pct": 0.4225,
+   "prior_share_pct": 0.5651
+  },
+  {
+   "company": "Chubb Insurance Company of Canada",
+   "group": "Chubb",
+   "share_pct": 0.4031,
+   "prior_share_pct": 0.4235
+  },
+  {
+   "company": "Coachman Insurance Company",
+   "group": "SGI",
+   "share_pct": 0.3143,
+   "prior_share_pct": 0.3499
+  },
+  {
+   "company": "Facility Association",
+   "group": "FA",
+   "share_pct": 0.3005,
+   "prior_share_pct": 0.2787
+  },
+  {
+   "company": "Pafco Insurance Company",
+   "group": "Allstate",
+   "share_pct": 0.2945,
+   "prior_share_pct": 0.2135
+  },
+  {
+   "company": "Portage la Prairie Mutual Insurance Company (The)",
+   "group": "Portage",
+   "share_pct": 0.248,
+   "prior_share_pct": 0.1974
+  },
+  {
+   "company": "Optimum Insurance Company Inc.",
+   "group": "Optimum",
+   "share_pct": 0.1512,
+   "prior_share_pct": 0.1432
+  },
+  {
+   "company": "Northbridge General Insurance Corporation",
+   "group": "Northbridge",
+   "share_pct": 0.0344,
+   "prior_share_pct": 0.0281
+  },
+  {
+   "company": "Federated Insurance Company of Canada",
+   "group": "Northbridge",
+   "share_pct": 0.0261,
+   "prior_share_pct": 0.0277
+  },
+  {
+   "company": "Tokio Marine and Nichido Fire Insurance Company Limited",
+   "group": "Tokio",
+   "share_pct": 0.0042,
+   "prior_share_pct": 0.0042
+  },
+  {
+   "company": "Hartford Fire Insurance Company",
+   "group": "Hartford",
+   "share_pct": 0.0005,
+   "prior_share_pct": 0.0006
+  },
+  {
+   "company": "Sovereign General Insurance Company (The)",
+   "group": "Co-op",
+   "share_pct": 0.0002,
+   "prior_share_pct": 0.0004
+  }
+ ]
+}

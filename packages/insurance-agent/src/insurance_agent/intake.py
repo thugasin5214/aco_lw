@@ -257,3 +257,29 @@ def recognize_image(content: bytes) -> str:
             return "\n".join(lines)[:20000]
     except Exception as exc:
         raise RuntimeError("local_ocr_failed") from exc
+
+
+_AMOUNT = re.compile(r"\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?")
+_PERIOD = [
+    (
+        "annual",
+        re.compile(
+            r"(/\s*(yr|year)|per year|annual|yearly|12[- ]month|/an|par an|年)", re.IGNORECASE
+        ),
+    ),
+    ("monthly", re.compile(r"(/\s*mo|per month|monthly|par mois|月)", re.IGNORECASE)),
+]
+
+
+def quote_amounts(text: str):
+    """Dollar amounts in recognized quote text, with the line each came from.
+
+    Period is a hint read from the same line only; the user confirms the payable total.
+    """
+    found = []
+    for line in text.splitlines():
+        for m in _AMOUNT.finditer(line):
+            value = f"{m[1].replace(',', '')}.{m[2] or '00'}"
+            period = next((name for name, rx in _PERIOD if rx.search(line)), None)
+            found.append({"amount_cad": value, "period_hint": period, "source": line.strip()[:300]})
+    return found[:50]

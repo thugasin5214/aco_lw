@@ -42,4 +42,4 @@ Document preparation: [scoped file, download, clock and PDF tools](docs/document
 
 ## Tab plugins and insurance agent
 
-[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). The synthetic shopping demo is runnable; live insurance website automation is not connected yet.
+[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). Real quotes are collected through assisted channels with per-insurer market coverage; automated form filling on insurance websites is not connected.

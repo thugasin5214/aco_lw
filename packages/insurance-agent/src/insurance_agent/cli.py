@@ -23,6 +23,9 @@ def main():
         "--case-file", type=Path, help="Synthetic input case; prices remain test fixtures"
     )
     commands.add_parser("template")
+    commands.add_parser("channels")
+    cov = commands.add_parser("coverage")
+    cov.add_argument("--channels", help="Comma-separated channel ids; default all")
     schema = commands.add_parser("schema")
     schema.add_argument("kind", choices=["case", "quote"])
     create = commands.add_parser("create")
@@ -49,6 +52,14 @@ def main():
         result = run_workflow(case, FakeAdapter(), synthetic=True)
     elif args.command == "schema":
         result = (CaseInput if args.kind == "case" else Quote).model_json_schema()
+    elif args.command == "channels":
+        from .providers import PROVIDERS
+
+        result = PROVIDERS
+    elif args.command == "coverage":
+        from .providers import coverage
+
+        result = coverage(args.channels.split(",") if args.channels else None)
     elif args.command == "template":
         result = demo_case().model_dump(mode="json")
     else:
