@@ -59,6 +59,19 @@ nohup ../envs/comfyui-630aa60d8624e901/bin/python main.py --listen 127.0.0.1 --p
 ### 2）启动 LM Studio
 打开 LM Studio 应用即可（或终端 `lms server start`）。不需要手动加载模型：aco 用到时自己加载、空闲时卸载。检查：`curl -s http://127.0.0.1:1234/v1/models`。
 
+**可选：MLX 运行时（第二个本地运行时）。** 有些模型在 LM Studio 里用不上提示缓存（实测：Inkling 2 Mini 每次调用都重读整个提示词，约 700 tok/s）。这类模型 aco 可以改用 mlx-vlm 的 OpenAI 兼容服务，它的自动前缀缓存让重复的 8k token 前缀从 13.8 s 降到 0.3 s（实测）。
+
+```sh
+uv venv data/mlx-lm/.venv --python 3.12
+uv pip install --python data/mlx-lm/.venv/bin/python mlx-vlm      # 独立环境，不和 aco 自己的依赖冲突
+```
+
+- `mlx_model_dirs` 里的 MLX 格式模型目录（默认是 LM Studio 的模型目录，不用重复下载）会以 `mlx:<发布者>/<模型>` 出现在 `/llm` 里；`va llm use mlx:...` 切换过去。
+- aco 用这个模型在 `127.0.0.1:<mlx_port>`（默认 8091）启动服务，卸载时停掉它；只停自己启动的服务（pid 文件在 `data/mlx-lm/`）。
+- 调度和 LM Studio 一样：空闲 TTL、内存估算（有实测峰值就用峰值，否则按权重 × 系数 + 前缀缓存预算）、视频前卸载。aco 配置的上下文长度作为服务的 KV 上限传进去。
+- 前缀缓存：内存预算 `mlx_apc_memory_gb`（默认 8），SSD 层放在 `data/mlx-lm/cache`，上限 `mlx_apc_disk_gb`（默认 10；0 = 只用内存）。
+- 工具调用以原生标记写在文本里的模型（如 Inkling 的 `<|content_invoke_tool_json|>`），两个运行时都会解析成正常的工具调用。
+
 ### 3）启动 aco
 前台运行（`Ctrl-C` 停止，日志同时写进 `data/daemon.log`）：
 
@@ -366,6 +379,10 @@ uv run va bench report                       # 汇总表：data/bench/report.md
 - **采样档**（和档位分开，档位只管尺寸和时长）：`draft`（FreeVideo 打开步骤缓存、Z-Image 减少步数——快速看动作和人物像不像），`preview`（FreeVideo 两遍档位：只跑半分辨率的第一遍），`standard`（按模板原样）。agent 每次出图出视频可以自己选（`queue_round` 的 `sampling`）；没选的按运行时默认值（`default_sampling`，设置里可改）。用例用 `sampling:` 指定（默认 `draft`；要测最终画质的用 `standard`），`va bench run … --sampling` 可以覆盖。
 - **固定参考图**：用例可以给每个角色一张固定的定妆照（`reference`、`attach: true`），随 brief 一起发出，所有大脑都从同一个人开始，可复现；人脸一致性就和它比。没给的话，按角色和最终选中的定妆照比，每一帧和最像的那个角色比较。
 - 报告里的 `quality_per_hour` 把 judge 总分和总耗时放在一起：渲染更久不等于更好。
+- **人物一致性要用原生尺寸**（2026-11-29 实测）：脸在第一遍就定了，所以快速检查人物要保持原生竖屏 480×864、一遍出图，只把采样调快（`draft`）；更低的尺寸脸会变成另一个人（384×640 时同一人比例 21%）。`s13` 按这个要求。
+- **只做计划的用例**（用例里写 `production:`，例如 `s14-long-story-storyboard`）：runner 用一段长文本（`bench/stories/`）启动制片，自动通过各个规划阶段，停在 `stop_at`（默认 `storyboard`），之后的都不渲染（只出定妆图）。技能阶段由被测的大脑来写（制片的 `llm` 设置）。评分：分镜指标（镜头数和总时长对比目标、景别和运镜的分布、连续同景别的比例、场景和台词覆盖）和一个计划评审（覆盖、镜头设计、运镜动机、连贯、节奏、视觉叙事、可拍性，1–5 分），并逐条列出具体问题、涉及的镜头号和改法。
+  - 台词按原文里引号中的句子计数（`source_lines_kept`），改编阶段删掉的台词也算漏掉。阶段结果无效时最多重做 3 次，之后这次运行判为失败（评分里有 `stage_errors`）。
+  - `stop_at: keyframes`（例如 `s15-ensemble-keyframes`，novel-to-film，5 个固定人物）：出定妆图、场景图和每个镜头的定帧，仍然不出视频。评分另外生成拼图（每张定帧下面放该镜头人物的定妆图），再由定帧评审（Claude Code 看图）把每张定帧里的每个人标成 same / different / absent / unsure，单人镜头和多人镜头的长相一致率分开统计；还有定妆评审（人物之间能不能区分，脸够不够大，能不能当参考）。
 
 ## 4. 资源与内存策略（自动执行）
 
@@ -378,6 +395,7 @@ uv run va bench report                       # 汇总表：data/bench/report.md
 | ComfyUI 有别人的任务 | 等队列空闲再提交，不抢占、不取消 |
 | 视频生成中收到自由文本 | LLM 排队，生成结束后处理；命令照常即时响应 |
 | LLM 空闲 | 会话活跃时 20 min 后卸载（保住提示缓存），其余按 TTL |
+| 渲染或命令需要 LLM 占着的内存 | `llm_offload_when_needed` 开着时（默认开）：卸载 LLM 服务（LM Studio 或 MLX），**前提是服务自己报告没有请求在跑**，且已空闲 `llm_offload_min_idle_s`（默认 30 s）。任何进程发的请求都算（daemon、基准、CLI）。关掉后只有视频 / 独占任务会卸载，并且同样先等推理结束 |
 
 **提示缓存（prompt caching）**：LM Studio 只有在新请求是旧请求的“延长”时才复用 KV 缓存（实测 17k token：0.3–0.5 s vs 冷算约 48 s）。因此规划器逐字复现会话里之前的往来，易变状态放在最后；多轮复用通常 55–75%。修改项目记忆、规则文件或摘要重写会整段重算一次。
 

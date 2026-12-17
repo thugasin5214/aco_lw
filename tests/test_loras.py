@@ -78,8 +78,10 @@ def test_h3_lora_template_stacks_three_loras_onto_a_reference(make_orch, fake):
         "None",
     )
     assert g["7"]["inputs"]["strength"] == 0.7 and g["8"]["inputs"]["previous"] == ["7", 0]
-    with pytest.raises(ParamError, match="lora"):
-        resolve(t, {k: v for k, v in params.items() if k != "lora"}, None, allow_unverified=True)
+    # no LoRA at all: the reference template still renders (native one-pass tier without a LoRA)
+    _, p = resolve(t, {k: v for k, v in params.items() if k != "lora"}, None, allow_unverified=True)
+    g = render(t, p)
+    assert [g[n]["inputs"]["lora"] for n in ("6", "7", "8")] == ["None"] * 3
 
 
 def test_notes_give_the_base_model_when_the_file_has_none(make_orch, fake, tmp_path):

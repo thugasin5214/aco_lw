@@ -132,6 +132,41 @@ class LLMWorkload:
         with self.cond:
             return self.cond.wait_for(lambda: self.in_flight == 0, timeout)
 
+    def server_idle(self, min_idle_s: float = 0.0) -> tuple[bool, str]:
+        """Is the inference server really idle? Asks the server (LM Studio / MLX), so requests
+        from other processes (benchmarks, CLI) count, not only this daemon's."""
+        if self.in_flight:
+            return False, "aco is waiting for an answer"
+        act = llm.activity(self.cfg.llm_model)
+        if act is None:
+            return True, ""  # the server cannot tell; this process's own count was checked
+        if act["in_flight"]:
+            return False, f"{act['in_flight']} request(s) running on the inference server"
+        last = act.get("last_request_at")
+        if last and time.time() - last < min_idle_s:
+            return False, f"last request {time.time() - last:.0f}s ago (< {min_idle_s:.0f}s)"
+        return True, ""
+
+    def wait_server_idle(self, timeout: float, min_idle_s: float = 0.0, poll: float = 2.0) -> bool:
+        """Wait (up to timeout) until this process and the server are both idle."""
+        end = time.monotonic() + timeout
+        while True:
+            if self.wait_idle(max(0.0, end - time.monotonic())) and self.server_idle(min_idle_s)[0]:
+                return True
+            if time.monotonic() >= end:
+                return False
+            time.sleep(poll)
+
+    def tick(self) -> None:
+        """Heartbeat: aco enforces the idle TTL of its MLX server (LM Studio does its own) and
+        records the server's measured memory peak."""
+        from . import mlx_server
+
+        if not mlx_server.is_mlx(self.cfg.llm_model) or self.in_flight:
+            return
+        mlx_server.note_peak()
+        mlx_server.reap_idle()
+
     def unload(self) -> None:
         llm.unload(self.cfg.llm_model)
 
@@ -157,7 +192,9 @@ class RenderGate:
     actions: list[str] = field(default_factory=list)
     unloaded_llm: bool = False
     last: dict = field(default_factory=dict)
-    docker: dict = field(default_factory=dict)  # Docker's share of unified memory at submit (read-only)
+    docker: dict = field(
+        default_factory=dict
+    )  # Docker's share of unified memory at submit (read-only)
     waited_s: float = 0.0
 
 
@@ -196,6 +233,10 @@ class ResourceManager:
 
     def record(self) -> None:
         """Called periodically by the heartbeat thread: records the resource curve (console Queue page)."""
+        try:
+            self.llm.tick()
+        except Exception as e:  # noqa: BLE001 - housekeeping must never break the heartbeat
+            self.log(f"LLM housekeeping failed: {e}")
         snap = self.snap()
         with self._lock:
             ra = self.render_active
@@ -297,7 +338,8 @@ class ResourceManager:
         still resident while FreeVideo (51 GiB) was shooting, Jetsam kicked in and the whole machine froze and rebooted."""
         actions: list[str] = []
         if self.llm.loaded():
-            if not self.llm.wait_idle(ANSWER_WAIT_S):  # do not interrupt an answer being written
+            # do not interrupt an answer being written (here or by another process)
+            if not self.llm.wait_server_idle(ANSWER_WAIT_S):
                 raise ResourceBusy("LLM is still answering; start the film again in a moment")
             self.llm.unload()
             actions.append(f"unloaded LLM {self.cfg.llm_model} (FreeVideo film)")
@@ -313,7 +355,7 @@ class ResourceManager:
         (covers continuing a shoot after a daemon restart, or the LLM being loaded elsewhere mid-shoot); when all are done: wake the waiters."""
         with self._lock:
             was, self.films = self.films, set(film_ids)
-        if self.films and self.llm.loaded() and self.llm.wait_idle(0):
+        if self.films and self.llm.loaded() and self.llm.server_idle()[0]:
             self.llm.unload()
             self.log(f"unloaded LLM {self.cfg.llm_model} (FreeVideo film shooting)")
         if was and not self.films:
@@ -335,7 +377,8 @@ class ResourceManager:
         exclusive = model.exclusive_llm
 
         if exclusive and self.llm.loaded():
-            if not self.llm.wait_idle(ANSWER_WAIT_S):  # do not interrupt an answer being written
+            # do not interrupt an answer being written (here or by another process)
+            if not self.llm.wait_server_idle(ANSWER_WAIT_S):
                 res.actions.append("LLM still answering; gave up waiting")
                 res.waited_s = round(time.monotonic() - start, 1)
                 return res
@@ -379,7 +422,7 @@ class ResourceManager:
                 freed = True
                 self.sleep(3)
                 continue
-            elif not res.unloaded_llm and self.llm.loaded() and self.llm.wait_idle(60):
+            elif not res.unloaded_llm and self._may_offload(60):
                 self.llm.unload()
                 res.unloaded_llm = True
                 res.actions.append(
@@ -400,6 +443,16 @@ class ResourceManager:
                     "exclusive": exclusive,
                 }
         return res
+
+    def _may_offload(self, wait_s: float) -> bool:
+        """Short of memory for a render / command: may the idle inference server be unloaded?
+        Configurable (llm_offload_when_needed); waits up to wait_s for it to be really idle."""
+        if not getattr(self.cfg, "llm_offload_when_needed", True) or not self.llm.loaded():
+            return False
+        ok = self.llm.wait_server_idle(wait_s, getattr(self.cfg, "llm_offload_min_idle_s", 0.0))
+        if not ok:
+            self.log(f"not unloading the LLM: {self.llm.server_idle()[1] or 'still answering'}")
+        return ok
 
     # ---- agent commands with a memory estimate (run_command's memory_gib / exclusive) ----
     def admit_command(
@@ -426,7 +479,7 @@ class ResourceManager:
                 and exclusive
                 and not unloaded
                 and self.llm.loaded()
-                and self.llm.wait_idle(ANSWER_WAIT_S)
+                and self.llm.wait_server_idle(ANSWER_WAIT_S)
             ):
                 self.llm.unload()
                 unloaded = True
@@ -453,7 +506,7 @@ class ResourceManager:
                 freed = True
                 self.sleep(3)
                 continue
-            if not blocked and not unloaded and self.llm.loaded() and self.llm.wait_idle(60):
+            if not blocked and not unloaded and self._may_offload(60):
                 self.llm.unload()
                 unloaded = True
                 actions.append(f"unloaded LLM (free {snap['avail_gib']} < {need} GiB)")

@@ -954,6 +954,10 @@ class Production:
         st = self._wf(prod).stage(art["stage"])
         if st.kind == "tool":
             return self._run_tool(prod, st, art)
+        if not st.llm and prod["settings"].get("llm"):
+            # the production names the backend for its skill stages (e.g. a benchmark comparing
+            # brains on the same plan); a stage's own llm still wins
+            st = st.model_copy(update={"llm": prod["settings"]["llm"]})
         if self.llm is None:
             raise Park("no LLM configured")
         self.store.update_artifact(art["id"], status="running")

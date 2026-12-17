@@ -1,0 +1,35 @@
+title: 白模换定妆 · FreeVideo 参考生视频（白模舞蹈母版 + 定妆图 → 同动作真人成片，竖屏）
+kind: video
+model: freevideo-h3
+executor: freevideo
+release_after: keep
+# Stage 2 of the mannequin workflow (skill `video-to-mannequin`; prompt recipe in skill `mannequin-swap`):
+# <Video 1> = ref_video, the white-mannequin master clip (choreography, timing, framing);
+# <Picture 1> = ref_image, the look / casting image (face, hair, makeup); <Picture 2> = ref_image2, optional
+# full-body outfit image. Write the prompt as an H3 [video editing] task: the target video is an edited
+# version of <Video 1> in which only the mannequin and the background are replaced.
+# Prepare ref_video first: 24 fps, short edge <= 288 (e.g. 288x512 for 9:16), trimmed to <= 15 s, no audio;
+# put the source audio back afterwards with the skill's mux_original_audio.sh.
+# Same executor as freevideo-ref; early_steps is not supported on Mac and is left out.
+slots:
+  prompt:      {node: "1", field: prompt, type: str, required: true}
+  ref_video:   {node: "1", field: ref_video, type: image, required: true}
+  ref_image:   {node: "1", field: ref_image, type: image, required: true}
+  ref_image2:  {node: "1", field: ref_image2, type: image}
+  seed:        {node: "1", field: seed, type: int, min: 0}
+  quality:     {node: "1", field: quality, type: str}               # light / medium / high / max
+  width:       {node: "1", field: width, type: int, min: 256, max: 4096, multiple_of: 32}
+  height:      {node: "1", field: height, type: int, min: 256, max: 4096, multiple_of: 32}
+  seconds:     {node: "1", field: seconds, type: float, min: 1.625, max: 15}
+# draft = fastest FreeVideo sampling; standard leaves the tier's quality.
+sampling:
+  draft:    {quality: light}
+  standard: {}
+tiers:
+  # motion check over the whole dance: small size, light sampling (faces not judged at this size)
+  draft-motion-15s: {width: 352, height: 640, seconds: 15, quality: light, verified: false}  # measured 2026-12-06: 4595 s, peak used 77 GiB; full-body framing and timing followed
+  # identity check at the final size, first 5 s only (faces are decided in the first pass at full size)
+  draft-face-5s:    {width: 544, height: 960, seconds: 5, quality: light, verified: false}   # measured 2026-12-06: 1545 s, peak used 77 GiB
+  full-15s:         {width: 544, height: 960, seconds: 15, quality: light, verified: false}
+  full-15s-medium:  {width: 544, height: 960, seconds: 15, quality: medium, verified: false}
+default_tier: draft-motion-15s

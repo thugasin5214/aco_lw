@@ -115,8 +115,19 @@ def test_xfa_and_unknown_field_are_refused_without_output(tb):
     form(tb.workdir("r1") / "plain.pdf")
     with pytest.raises(ValueError, match="Unknown"):
         tb.fill_pdf("r1", "plain.pdf", "unknown.pdf", {"InventedField": "LI MEI"})
-    with pytest.raises(ValueError, match="separate"):
-        tb.fill_pdf("r1", "plain.pdf", "plain.pdf", {"FullName": "LI MEI"})
+    (tb.workdir("r1") / "downloads").mkdir(exist_ok=True)
+    form(tb.workdir("r1") / "downloads" / "original.pdf")
+    with pytest.raises(ValueError, match="separate"):  # originals are never overwritten
+        tb.fill_pdf("r1", "downloads/original.pdf", "downloads/original.pdf", {"FullName": "X"})
+
+
+def test_working_output_can_be_refilled_and_reports_all_values(tb):
+    (tb.workdir("r1") / "downloads").mkdir(exist_ok=True)
+    form(tb.workdir("r1") / "downloads" / "original.pdf")
+    tb.fill_pdf("r1", "downloads/original.pdf", "deliverables/out.pdf", {"FullName": "LI MEI"})
+    again = tb.fill_pdf("r1", "deliverables/out.pdf", "deliverables/out.pdf", {"FullName": "LI"})
+    assert again["all_nonempty_values"] == {"FullName": "LI"}
+    assert "label" in tb.inspect_pdf("r1", "deliverables/out.pdf")["fields"]["FullName"]
 
 
 @pytest.mark.parametrize(
@@ -334,7 +345,8 @@ def test_run_root_symlink_is_refused(tb, tmp_path):
         tb.write_file("r1", "escape.txt", "no")
 
 
-def test_complex_choice_appearance_is_refused(tb):
+def test_paired_choice_stores_the_export_value(tb):
+    """(export, display) choice pairs, e.g. US state lists on USCIS forms."""
     source = tb.workdir("r1") / "paired-choice.pdf"
     form(source)
     writer = PdfWriter(clone_from=source)
@@ -344,9 +356,11 @@ def test_complex_choice_appearance_is_refused(tb):
         [ArrayObject([TextStringObject("CA"), TextStringObject("Canada")])]
     )
     writer.write(source)
-    with pytest.raises(ValueError, match="appearance renderer"):
-        tb.fill_pdf("r1", "paired-choice.pdf", "output.pdf", {"FullName": "CA"})
-    assert not (tb.workdir("r1") / "output.pdf").exists()
+    out = tb.fill_pdf("r1", "paired-choice.pdf", "output.pdf", {"FullName": "Canada"})
+    assert out["readback_verified"]
+    assert tb.inspect_pdf("r1", "output.pdf")["fields"]["FullName"]["value"] == "CA"
+    with pytest.raises(ValueError, match="Unsupported option"):
+        tb.fill_pdf("r1", "paired-choice.pdf", "bad.pdf", {"FullName": "XX"})
 
 
 def test_checkbox_export_state_readback(tb):
@@ -374,3 +388,78 @@ def test_checkbox_export_state_readback(tb):
     writer.write(source)
     result = tb.fill_pdf("r1", "checkbox.pdf", "filled-checkbox.pdf", {"FullName": "/Yes"})
     assert result["readback_verified"]
+
+
+
+def _pdf_values(path):
+    """Values stored in a PDF: AcroForm fields by last name segment, XFA data leaves as xfa:<tag>."""
+    from xml.etree import ElementTree as ET
+
+    from pypdf import PdfReader
+
+    r, out = PdfReader(path), {}
+    for name, f in (r.get_fields() or {}).items():
+        if f.get("/FT") is not None:
+            last = name.split(".")[-1]
+            out[last] = str(f.get("/V") or "").strip()
+            out.setdefault(last.split("[")[0], out[last])
+    xfa = r.trailer["/Root"]["/AcroForm"].get_object().get("/XFA")
+    parts = list(xfa or [])
+    for i in range(0, len(parts) - 1, 2):
+        if str(parts[i]) == "datasets":
+            for el in ET.fromstring(parts[i + 1].get_object().get_data()).iter():
+                if len(el) == 0 and el.text and el.text.strip():
+                    out.setdefault("xfa:" + el.tag.split("}")[-1], el.text.strip())
+    return out
+
+def _xfa_form(path, *, acro=True):
+    """A small hybrid (AcroForm + XFA datasets/template) or XFA-only form."""
+    from pypdf.generic import ArrayObject, DecodedStreamObject
+
+    form(path)
+    w = PdfWriter(clone_from=path)
+    template = DecodedStreamObject()
+    template.set_data(
+        b'<template xmlns="http://www.xfa.org/schema/xfa-template/3.3/"><subform name="form1">'
+        b'<field name="FullName"><caption><value><text>Full name</text></value></caption></field>'
+        b"</subform></template>"
+    )
+    datasets = DecodedStreamObject()
+    datasets.set_data(
+        b'<xfa:datasets xmlns:xfa="http://www.xfa.org/schema/xfa-data/1.0/"><xfa:data>'
+        b"<form1><Section><Kid><Name/></Kid><Kid><Name/></Kid></Section></form1>"
+        b"</xfa:data></xfa:datasets>"
+    )
+    acro_d = w._root_object["/AcroForm"]
+    acro_d[NameObject("/XFA")] = ArrayObject([
+        TextStringObject("template"), w._add_object(template),
+        TextStringObject("datasets"), w._add_object(datasets),
+    ])  # fmt: skip
+    if not acro:
+        acro_d[NameObject("/Fields")] = ArrayObject()
+    w.write(path)
+
+
+def test_hybrid_xfa_form_is_filled_and_its_xfa_data_kept_in_step(tb):
+    _xfa_form(tb.workdir("r1") / "hybrid.pdf")
+    out = tb.fill_pdf("r1", "hybrid.pdf", "filled.pdf", {"FullName": "LI MEI"})
+    assert out["readback_verified"] and out["xfa_data_synced"] == ["FullName[0]"]
+    values = _pdf_values(tb.workdir("r1") / "filled.pdf")
+    assert values["FullName"] == "LI MEI" and values["xfa:FullName"] == "LI MEI"
+
+
+def test_xfa_only_form_is_filled_by_data_path(tb):
+    _xfa_form(tb.workdir("r1") / "xfa-only.pdf", acro=False)
+    with pytest.raises(ValueError, match="fill_xfa"):
+        tb.fill_pdf("r1", "xfa-only.pdf", "x.pdf", {"FullName": "LI MEI"})
+    info = tb.inspect_xfa("r1", "xfa-only.pdf")
+    assert [f["path"] for f in info["data_fields"]] == [
+        "Section/Kid[0]/Name",
+        "Section/Kid[1]/Name",
+    ]
+    with pytest.raises(ValueError, match="Unknown XFA"):
+        tb.fill_xfa("r1", "xfa-only.pdf", "x.pdf", {"Section/Kid[2]/Name": "X"})
+    out = tb.fill_xfa("r1", "xfa-only.pdf", "x.pdf", {"Section/Kid[1]/Name": "LI WEI"})
+    assert out["readback_verified"]
+    assert _pdf_values(tb.workdir("r1") / "x.pdf")["xfa:Name"] == "LI WEI"
+    assert tb.inspect_xfa("r1", "x.pdf")["data_fields"][1]["value"] == "LI WEI"

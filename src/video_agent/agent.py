@@ -1272,6 +1272,12 @@ def general_tools(rt: AgentRuntime) -> list[Tool]:
     def fill_pdf(ctx, a):
         return job(ctx, lambda: tb().fill_pdf(ctx["run_id"], a["path"], a["output"], a["fields"]))
 
+    def inspect_xfa(ctx, a):
+        return job(ctx, lambda: tb().inspect_xfa(ctx["run_id"], a["path"]))
+
+    def fill_xfa(ctx, a):
+        return job(ctx, lambda: tb().fill_xfa(ctx["run_id"], a["path"], a["output"], a["fields"]))
+
     def run_command(ctx, a):
         cmd = a["command"].strip()
         why = blocked(cmd)
@@ -1429,13 +1435,30 @@ def general_tools(rt: AgentRuntime) -> list[Tool]:
         ),
         Tool(
             "fill_pdf",
-            "Fill exact AcroForm text/choice/checkbox fields into a separate local PDF and verify values by rereading. Refuses XFA, unknown/read-only/signature fields and unsupported buttons. Not visual, official or barcode validation; no shell approval needed.",
+            "Fill exact AcroForm text/choice/checkbox fields into an output PDF and verify values by rereading; returns every non-empty value in the output. To add fields to an earlier output pass it as both path and output (downloaded / supplied originals are never overwritten). Hybrid XFA forms (e.g. IRCC / USCIS) are supported: the XFA data is kept in step. XFA-only forms: use fill_xfa. Refuses unknown/signature fields and unsupported buttons. Not visual, official or barcode validation; no shell approval needed.",
             _obj(
                 {"path": S, "output": S, "fields": {"type": "object", "additionalProperties": S}},
                 ["path", "output", "fields"],
             ),
             "wait",
             fill_pdf,
+        ),
+        Tool(
+            "inspect_xfa",
+            "List the XFA data fields of a PDF form (data path, current value, caption) and whether it is hybrid (also has AcroForm fields). Use before fill_xfa.",
+            _obj({"path": S}, ["path"]),
+            "wait",
+            inspect_xfa,
+        ),
+        Tool(
+            "fill_xfa",
+            "Write values into an XFA form's data at the exact data paths from inspect_xfa, into a separate local PDF, and verify by rereading. For XFA-only forms; hybrid forms are better filled with fill_pdf. Not visual, official or barcode validation.",
+            _obj(
+                {"path": S, "output": S, "fields": {"type": "object", "additionalProperties": S}},
+                ["path", "output", "fields"],
+            ),
+            "wait",
+            fill_xfa,
         ),
         Tool(
             "web_fetch",
@@ -2253,9 +2276,13 @@ class AgentRuntime:
             path = self.toolbox.writable(run["id"], f"tool-result-{uuid.uuid4().hex}.json")
             path.write_text(json.dumps(result, ensure_ascii=False, indent=2))
             text = json.dumps(
-                {"truncated": True, "result_path": str(path),
-                 "chars": len(text), "preview": text[:MAX_RESULT_CHARS // 4],
-                 "note": "Full result preserved. Use read_file with small offset/limit or search_file."},
+                {
+                    "truncated": True,
+                    "result_path": str(path),
+                    "chars": len(text),
+                    "preview": text[: MAX_RESULT_CHARS // 4],
+                    "note": "Full result preserved. Use read_file with small offset/limit or search_file.",
+                },
                 ensure_ascii=False,
             )
         self.store.add_agent_msg(

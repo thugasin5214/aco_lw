@@ -293,3 +293,53 @@ def test_docker_probe_failure_never_breaks_scheduling(rm):
     # and a render still gates normally despite the probe failing
     gate = rm.prepare_render(rm.registry.template("flux2-t2i"), "standard", Ex(), "t2")
     assert gate.ok
+
+
+def _short_memory(rm, monkeypatch, avail=1.0):
+    from video_agent import resources
+
+    monkeypatch.setattr(resources, "snapshot", lambda: {"avail_gib": avail, "pressure": 1})
+    rm.cfg.memory_wait_s = 0.2
+    rm.cfg.llm_offload_min_idle_s = 0
+
+
+def test_short_memory_offloads_idle_server(rm, monkeypatch):
+    _short_memory(rm, monkeypatch)
+    monkeypatch.setattr(llm, "activity", lambda m: {"in_flight": 0, "last_request_at": None})
+    gate = rm.prepare_render(rm.registry.template("flux2-t2i"), "standard", Ex(), "t")
+    assert gate.unloaded_llm and rm.state["unloads"] == 1
+
+
+def test_short_memory_never_offloads_a_server_busy_for_another_process(rm, monkeypatch):
+    """A benchmark / CLI process is inferring on the server (aco itself is idle): keep it."""
+    _short_memory(rm, monkeypatch)
+    monkeypatch.setattr(llm, "activity", lambda m: {"in_flight": 1, "last_request_at": None})
+    monkeypatch.setattr(rm.llm, "wait_server_idle", lambda t, m=0.0: rm.llm.server_idle(m)[0])
+    gate = rm.prepare_render(rm.registry.template("flux2-t2i"), "standard", Ex(), "t")
+    assert not gate.ok and not gate.unloaded_llm and rm.state["unloads"] == 0
+
+
+def test_offload_is_configurable(rm, monkeypatch):
+    _short_memory(rm, monkeypatch)
+    rm.cfg.llm_offload_when_needed = False
+    monkeypatch.setattr(llm, "activity", lambda m: {"in_flight": 0, "last_request_at": None})
+    gate = rm.prepare_render(rm.registry.template("flux2-t2i"), "standard", Ex(), "t")
+    assert not gate.unloaded_llm and rm.state["unloads"] == 0
+
+
+def test_recent_request_counts_as_busy(rm, monkeypatch):
+    monkeypatch.setattr(llm, "activity", lambda m: {"in_flight": 0, "last_request_at": time.time()})
+    ok, why = rm.llm.server_idle(30)
+    assert not ok and "ago" in why
+    assert rm.llm.server_idle(0)[0]
+
+
+def test_exclusive_render_waits_for_another_process_to_finish(rm, monkeypatch):
+    busy = {"n": 1}
+    monkeypatch.setattr(
+        llm, "activity", lambda m: {"in_flight": busy["n"], "last_request_at": None}
+    )
+    threading.Timer(0.3, lambda: busy.update(n=0)).start()
+    t = time.monotonic()
+    gate = rm.prepare_render(rm.registry.template("h3-t2v"), "smoke", Ex(), "t1")
+    assert gate.unloaded_llm and time.monotonic() - t >= 0.3

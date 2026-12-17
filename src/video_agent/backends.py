@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -101,7 +102,7 @@ class OpenAICompatBackend:
         tools: list[dict] | None = None,
     ) -> dict:
         # only the local template understands reasoning_content
-        keep_reasoning = self.name == "lmstudio"
+        keep_reasoning = self.name in ("lmstudio", "mlx")
         messages = [
             {
                 k: v
@@ -135,7 +136,7 @@ class OpenAICompatBackend:
         if schema:
             body["response_format"] = {
                 "type": "json_schema",
-                "json_schema": {"name": "out", "strict": True, "schema": schema},
+                "json_schema": {"name": "out", "strict": True, "schema": grammar_schema(schema)},
             }
         return body
 
@@ -169,6 +170,8 @@ class OpenAICompatBackend:
                 if not line.startswith("data:") or line.strip() == "data: [DONE]":
                     continue
                 d = json.loads(line[5:])
+                if d.get("error"):  # the server failed mid-stream (status was already 200)
+                    raise RuntimeError(f"{url}: {_error_text_obj(d)}")
                 for ch in d.get("choices") or []:
                     if not res.ttft_s:
                         res.ttft_s = time.monotonic() - t
@@ -195,6 +198,12 @@ class OpenAICompatBackend:
         res.reasoning = "".join(thinking)
         res.backend = self.name
         res.tool_calls = [{**c, "id": c["id"] or f"call_{i}"} for i, c in sorted(calls.items())]
+        if tools:  # native markup left in the text: strip it; use its calls if none came natively
+            text, extra, parsed = text_tool_calls(res.text)
+            if parsed or extra or text != res.text:
+                res.text = text
+                res.tool_calls = res.tool_calls or parsed
+                res.reasoning = "\n".join(x for x in (res.reasoning, extra) if x)
         res.total_s = time.monotonic() - t
         return res
 
@@ -237,6 +246,17 @@ class LMStudioBackend(OpenAICompatBackend):
     def context(self) -> int:
         return self.cfg.llm_context if self.cfg else self._context
 
+    @property
+    def base_url(self) -> str:
+        """LM Studio, or aco's MLX server for an ``mlx:`` model (follows a live model switch)."""
+        from . import mlx_server
+
+        return mlx_server.url() if mlx_server.is_mlx(self.model) else self._base_url
+
+    @base_url.setter
+    def base_url(self, v: str) -> None:
+        self._base_url = v
+
     def prepare(self) -> float:
         if not self.allowed():
             from .planner import PlannerUnavailable
@@ -269,7 +289,14 @@ class LMStudioBackend(OpenAICompatBackend):
         # switched to a model without vision: images become a text note
         if llm.supports_vision(self.model) is False:
             messages = strip_images(messages, self.model)
-        return super()._body(messages, schema, max_tokens, tools)
+        body = super()._body(messages, schema, max_tokens, tools)
+        from . import mlx_server
+
+        if mlx_server.is_mlx(self.model):
+            body["model"] = mlx_server.server_model(self.model)
+            if body.get("max_tokens", 0) < 0:  # LM Studio's "no cap"; the MLX server wants a number
+                body["max_tokens"] = (self.cfg.llm_max_tokens if self.cfg else 0) or 32768
+        return body
 
 
 def strip_images(messages: list[dict], model: str) -> list[dict]:
@@ -283,6 +310,71 @@ def strip_images(messages: list[dict], model: str) -> list[dict]:
             m = {**m, "content": (text + "\n" if text else "") + note + (f" ×{n}" if n > 1 else "")}
         out.append(m)
     return out
+
+
+# Some local models (e.g. Inkling) emit their native tool-call markup as plain text when the
+# server's chat template does not translate it into OpenAI tool_calls:
+#   <|message_model|>NAME<|content_invoke_tool_json|>{"name": ..., "args": {...}}<|end_message|>
+_MSG = re.compile(r"<\|message_model\|>(.*?)(?:<\|end_message\|>|$)", re.DOTALL)
+
+
+def text_tool_calls(text: str) -> tuple[str, str, list[dict]]:
+    """(content, thinking, calls) parsed from native message markup; text unchanged if none."""
+    if "<|message_model|>" not in text:
+        return text, "", []
+    content, thinking, calls = [], [], []
+    for seg in _MSG.findall(text):
+        if "<|content_thinking|>" in seg:
+            thinking.append(seg.split("<|content_thinking|>", 1)[1])
+        elif "<|content_invoke_tool_json|>" in seg:
+            head, body = seg.split("<|content_invoke_tool_json|>", 1)
+            try:
+                d = json.loads(body)
+            except ValueError:
+                content.append(seg)  # malformed: leave visible so the loop can report it
+                continue
+            name = d.get("name") or head.strip()
+            args = d.get("args", d.get("arguments", {}))
+            calls.append({"id": f"call_{uuid.uuid4().hex[:12]}", "name": name,
+                          "arguments": args if isinstance(args, str) else json.dumps(args)})  # fmt: skip
+        else:
+            content.append(re.sub(r"^<\|content_[a-z_]+\|>", "", seg))
+    return "".join(content).strip(), "\n".join(thinking), calls
+
+
+# JSON-schema keywords the local servers' grammar compilers reject (LM Studio: "Unimplemented
+# keys: ['if', 'then']"). They are dropped from the schema sent for constrained decoding only;
+# the full schema still validates the reply afterwards.
+_NO_GRAMMAR = frozenset({"if", "then", "else", "not", "dependentSchemas", "dependentRequired"})
+
+
+_NAME_MAPS = ("properties", "patternProperties", "$defs", "definitions")
+
+
+def grammar_schema(schema):
+    if isinstance(schema, list):
+        return [grammar_schema(x) for x in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {}
+    for k, v in schema.items():
+        if k in _NO_GRAMMAR:
+            continue
+        if k in _NAME_MAPS and isinstance(v, dict):  # keys here are names, not keywords
+            out[k] = {n: grammar_schema(x) for n, x in v.items()}
+        else:
+            out[k] = grammar_schema(v)
+    for k in ("allOf", "anyOf", "oneOf"):
+        if k in out:
+            out[k] = [x for x in out[k] if x != {}]
+            if not out[k]:
+                del out[k]
+    return out
+
+
+def _error_text_obj(d: dict) -> str:
+    e = d.get("error", d)
+    return str(e.get("message", e) if isinstance(e, dict) else e)[:500]
 
 
 def _error_text(r: httpx.Response) -> str:

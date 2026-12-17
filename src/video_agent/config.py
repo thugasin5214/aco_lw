@@ -20,6 +20,21 @@ class Settings:
     llm_context: int = 131072
     llm_gpu: str = ""  # lms load --gpu: empty = LM Studio decides; max / off / 0~1
     llm_parallel: int = 0  # lms load --parallel: 0 = LM Studio default
+    # second local runtime for models LM Studio cannot prompt-cache (llm_model = "mlx:<folder>"):
+    # mlx-vlm's OpenAI-compatible server in its own venv, started / stopped by aco
+    mlx_python: str = str(ROOT / "data" / "mlx-lm" / ".venv" / "bin" / "python")
+    mlx_port: int = 8091
+    mlx_model_dirs: list[str] = field(default_factory=lambda: ["~/.lmstudio/models"])
+    # prefix-cache budget of the MLX server: memory (counted in its footprint) and an SSD tier
+    # under data/mlx-lm/cache (0 = no disk tier)
+    mlx_apc_memory_gb: float = 8.0
+    mlx_apc_disk_gb: float = 10.0
+    # when a render / command needs memory: unload aco's idle inference server (LM Studio or MLX).
+    # "Idle" is asked from the server itself (requests from benchmarks / CLI count too) and must
+    # have lasted llm_offload_min_idle_s. Off: only memory-exclusive work (FreeVideo, exclusive
+    # renders / commands) unloads it, and still never mid-inference.
+    llm_offload_when_needed: bool = True
+    llm_offload_min_idle_s: float = 30.0
     llm_idle_ttl_s: int = 300  # G0: load ~15 s, unload after 5 min idle
     llm_restore_after_video: bool = True
     # stay loaded longer while a session is active, to keep the prefix cache
@@ -134,13 +149,27 @@ def load(path: Path | None = None) -> Settings:
 # (group, field, description, when it applies)  live = on save; restart = after restarting the
 # daemon
 EDITABLE: list[tuple[str, str, str, str]] = [
-    ("llm", "llm_model", "本地 LLM（LM Studio 模型 key）", "live"),
+    (
+        "llm",
+        "llm_model",
+        "本地 LLM（LM Studio 模型 key，或 mlx:<文件夹> 走 aco 的 MLX 服务）",
+        "live",
+    ),
     ("llm", "llm_context", "上下文长度（tokens）", "live"),
     ("llm", "llm_gpu", "GPU 卸载：空 = LM Studio 自动；max / off / 0~1", "live"),
     ("llm", "llm_parallel", "并发预测数：0 = LM Studio 默认", "live"),
     ("llm", "llm_session_ttl_s", "会话活跃时驻留秒数（按需模式）", "live"),
     ("llm", "llm_idle_ttl_s", "空闲卸载秒数", "live"),
     ("llm", "llm_restore_after_video", "视频渲染结束后重新加载 LLM", "live"),
+    (
+        "llm",
+        "llm_offload_when_needed",
+        "渲染 / 命令缺内存时卸载空闲的推理服务（LM Studio / MLX）",
+        "live",
+    ),
+    ("llm", "llm_offload_min_idle_s", "推理服务至少空闲多少秒才可卸载", "live"),
+    ("llm", "mlx_apc_memory_gb", "MLX 前缀缓存内存上限（GB，下次加载生效）", "live"),
+    ("llm", "mlx_apc_disk_gb", "MLX 前缀缓存磁盘上限（GB，0 = 不落盘；下次加载生效）", "live"),
     ("llm", "planner_fast", "末尾加 /no_think（思考更少、更快）", "live"),
     ("agent", "agent_max_steps", "一次请求最多调用 LLM 的次数（0 = 不限）", "live"),
     ("llm", "llm_max_tokens", "单次回复的输出上限（token，0 = 模型最大值）", "live"),

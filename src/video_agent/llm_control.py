@@ -44,6 +44,7 @@ class LLMControl:
                     "id": m.get("identifier"),
                     "context": m.get("contextLength"),
                     "ttl_ms": m.get("ttlMs"),
+                    "runtime": m.get("runtime", "lmstudio"),
                 }
                 for m in loaded
             ],
@@ -69,6 +70,10 @@ class LLMControl:
         raise LLMControlError(f"{name!r} is ambiguous: {', '.join(hits)}")
 
     def need_gib(self, key: str) -> float:
+        from . import mlx_server
+
+        if mlx_server.is_mlx(key):  # measured peak when known, else weights + cache budget
+            return mlx_server.footprint_gib(key, FOOTPRINT_RATIO)
         m = next((m for m in self.models() if m["key"] == key), None)
         size = (m or {}).get("size") or 0
         return round(size / 2**30 * FOOTPRINT_RATIO, 1)

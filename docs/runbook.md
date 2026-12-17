@@ -59,6 +59,19 @@ nohup ../envs/comfyui-630aa60d8624e901/bin/python main.py --listen 127.0.0.1 --p
 ### 2) Start LM Studio
 Open the LM Studio app (or `lms server start` in a terminal). No need to load a model: aco loads it when needed and unloads it when idle. Check: `curl -s http://127.0.0.1:1234/v1/models`.
 
+**Optional: MLX runtime (second local runtime).** Some models get no prompt-cache reuse in LM Studio (measured: Inkling 2 Mini re-reads the whole prompt every call, ~700 tok/s). For those aco can run mlx-vlm's OpenAI-compatible server, whose automatic prefix cache answers a repeated 8k-token prefix in 0.3 s instead of 13.8 s (measured).
+
+```sh
+uv venv data/mlx-lm/.venv --python 3.12
+uv pip install --python data/mlx-lm/.venv/bin/python mlx-vlm      # isolated: no clash with aco's own deps
+```
+
+- MLX-format folders in `mlx_model_dirs` (default: LM Studio's model folder, so nothing is downloaded twice) appear in `/llm` as `mlx:<publisher>/<model>`; `va llm use mlx:...` switches to it.
+- aco starts the server on `127.0.0.1:<mlx_port>` (default 8091) with the model, stops it to unload, and only ever stops a server it started itself (pid file in `data/mlx-lm/`).
+- Same scheduling as LM Studio: idle TTL, memory planning (the measured peak once known, else weights × ratio + the prefix cache's budget), unload before video. The context length aco is configured for is passed as the server's KV limit.
+- Prefix cache: memory budget `mlx_apc_memory_gb` (default 8), SSD tier under `data/mlx-lm/cache` capped at `mlx_apc_disk_gb` (default 10; 0 = memory only).
+- Models whose tool calls come back as native markup in the text (e.g. Inkling's `<|content_invoke_tool_json|>`) are parsed into normal tool calls for either runtime.
+
 ### 3) Start aco
 Foreground (`Ctrl-C` stops it; the log also goes to `data/daemon.log`):
 
@@ -366,6 +379,10 @@ uv run va bench report                       # one table: data/bench/report.md
 - **Sampling profiles** (independent of tiers, which set size and length): `draft` (FreeVideo step cache, fewer Z-Image steps — judge motion and identity quickly), `preview` (FreeVideo two-pass tiers: only the half-resolution first pass), `standard` (as the template is). The agent chooses per render (`queue_round sampling`); renders that do not choose use the runtime default (`default_sampling`, settings). Cases set `sampling:` (default `draft`; `standard` where final image quality is measured), `va bench run … --sampling` overrides.
 - **Fixed references**: a case can give each character a fixed casting image (`reference`, `attach: true`): it is sent with the brief, so every brain starts from the same person and runs are reproducible; identity is measured against it. Otherwise identity is measured per character against the casting image that was picked, each frame matched to its closest character.
 - `quality_per_hour` in the report puts the judge's overall score next to the wall time: a longer render is not a better one.
+- **Identity needs native size** (measured 2026-11-29): the face is set in the first pass, so a quick identity check keeps the native vertical size (480×864, one pass) and only speeds up sampling (`draft`); below it the face becomes someone else (21 % same-person at 384×640). `s13` asks for this.
+- **Plan-only cases** (`production:` in the case, e.g. `s14-long-story-storyboard`): the runner starts a production from a long source text (`bench/stories/`), approves every planning stage and stops at `stop_at` (default `storyboard`), so nothing after it is rendered (only casting images). The skill stages run on the brain under test (the production's `llm` setting). Scoring: storyboard metrics (shots and screen time against the target, spread of shot sizes and camera moves, same size in a row, scenes and lines covered) and a plan judge (coverage, shot design, camera motivation, continuity, rhythm, visual storytelling, feasibility, 1–5) that also lists concrete problems with shot ids and a fix for each.
+  - Spoken lines are counted against the source story's quoted lines (`source_lines_kept`), so an adaptation that dropped lines can't hide it. An invalid stage result is redone at most 3 times, then the run counts as failed (`stage_errors` in the score).
+  - `stop_at: keyframes` (e.g. `s15-ensemble-keyframes`, novel-to-film, five recurring characters): casting, location plates and one keyframe per shot, still no video. Scoring adds contact sheets (each keyframe above the casting sheets of the characters in that shot) and a keyframe judge (Claude Code reading the images) that marks every cast member in every keyframe as same / different / absent / unsure, with the identity rate reported separately for single- and multi-character shots, plus a casting review (distinct? faces large enough to serve as references?).
 
 ## 4. Resources and memory policy (automatic)
 
@@ -378,6 +395,7 @@ uv run va bench report                       # one table: data/bench/report.md
 | Someone else's ComfyUI job | Wait for an idle queue; never pre-empt or cancel it |
 | Free text while a video renders | Queued for the LLM until the video finishes; commands still respond immediately |
 | LLM idle | Unloaded after 20 min while a session is active (keeps the prompt cache warm), otherwise per TTL |
+| A render or command needs memory the LLM holds | If `llm_offload_when_needed` (default on): unload the LLM server (LM Studio or MLX) **only when the server itself reports no request in flight** and nothing ran for `llm_offload_min_idle_s` (default 30 s). Requests from any process count (daemon, benchmarks, CLI). Off: only video / exclusive work unloads it, and still waits for in-flight inference to finish |
 
 **Prompt caching.** LM Studio reuses the KV cache only when a new request *extends* an earlier one (measured: 0.3–0.5 s vs ~48 s cold for 17k tokens). The planner therefore replays each session's earlier exchanges verbatim and puts volatile state last; typical multi-turn reuse is 55–75 %. Editing project memory, the rules file, or a summary rewrite causes one full recompute.
 
