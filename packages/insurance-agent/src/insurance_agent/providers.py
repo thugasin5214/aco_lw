@@ -22,6 +22,8 @@ VERIFIED_ON = "2026-12-17"
 PROVIDERS = [
     {
         "id": "td",
+        "quote_url": "https://www.tdinsurance.com/products-services/auto-car-insurance",
+        "hosts": ["tdinsurance.com", "td.com"],
         "name": "TD Insurance",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -35,6 +37,8 @@ PROVIDERS = [
     },
     {
         "id": "belairdirect",
+        "quote_url": "https://www.belairdirect.com/on/en/vehicle/car-insurance/online-quote.html",
+        "hosts": ["belairdirect.com"],
         "name": "belairdirect",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -44,6 +48,8 @@ PROVIDERS = [
     },
     {
         "id": "desjardins",
+        "quote_url": "https://clients.desjardinsgeneralinsurance.com/vehicle-quote/init/welcome?cs=au&mca=d&prv=on",
+        "hosts": ["desjardinsgeneralinsurance.com", "desjardins.com"],
         "name": "Desjardins Insurance",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -58,6 +64,8 @@ PROVIDERS = [
     },
     {
         "id": "cooperators",
+        "quote_url": "https://insurance.cooperators.ca/quote/IRAuto_CG?lang=en",
+        "hosts": ["cooperators.ca"],
         "name": "Co-operators",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -67,6 +75,8 @@ PROVIDERS = [
     },
     {
         "id": "caa",
+        "quote_url": "https://car-insurance.caasco.com/auto/intro",
+        "hosts": ["caasco.com"],
         "name": "CAA Insurance",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -78,6 +88,8 @@ PROVIDERS = [
     },
     {
         "id": "allstate",
+        "quote_url": "https://apps.allstate.ca/quickquote/common/landing.aspx",
+        "hosts": ["allstate.ca"],
         "name": "Allstate",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -87,6 +99,8 @@ PROVIDERS = [
     },
     {
         "id": "sonnet",
+        "quote_url": "https://secure.sonnet.ca/#/quoting/auto/province",
+        "hosts": ["sonnet.ca"],
         "name": "Sonnet",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -96,6 +110,8 @@ PROVIDERS = [
     },
     {
         "id": "aviva-direct",
+        "quote_url": "https://myaviva.avivainsurance.ca/avivaquoter/bol/auto?lang=en",
+        "hosts": ["avivainsurance.ca", "aviva.ca"],
         "name": "Aviva Direct",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -108,6 +124,8 @@ PROVIDERS = [
     },
     {
         "id": "rbc",
+        "quote_url": "https://www1.myrbcsso.rbcinsurance.com/ada/quoter?productType=auto&lang=EN",
+        "hosts": ["rbcinsurance.com"],
         "name": "RBC Insurance",
         "kind": "direct_online",
         "lines": ["auto", "home"],
@@ -119,6 +137,8 @@ PROVIDERS = [
     },
     {
         "id": "ratehub",
+        "quote_url": "https://www.ratehub.ca/insurance/car/ontario",
+        "hosts": ["ratehub.ca"],
         "name": "Ratehub",
         "kind": "comparison",
         "lines": ["auto", "home"],
@@ -135,6 +155,8 @@ PROVIDERS = [
     },
     {
         "id": "rates-ca",
+        "quote_url": "https://rates.ca/insurance-quotes/auto/ontario",
+        "hosts": ["rates.ca"],
         "name": "RATESDOTCA",
         "kind": "comparison",
         "lines": ["auto", "home"],
@@ -185,11 +207,13 @@ PROVIDERS = [
     },
 ]
 for _p in PROVIDERS:
+    _p.setdefault("quote_url", "")
+    _p.setdefault("hosts", [])
     _p.setdefault("note", "")
     _p.setdefault("note_zh", _p["note"])
     _p["region"] = "CA-ON"
     _p["mode"] = "assisted_browser"
-    _p["automation"] = "not_connected"
+    _p["automation"] = "approval_gated_autofill" if _p["quote_url"] else "manual"
     _p["verified_on"] = VERIFIED_ON
 
 CONFIRMED = {"official_site", "named_partner"}

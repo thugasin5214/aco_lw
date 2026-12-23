@@ -81,12 +81,23 @@ class Services:
         self.run_dir = data_dir / "services"
         self.renders_busy = renders_busy  # number of aco renders submitted / running
         self._procs: dict[str, subprocess.Popen] = {}  # started by this process: reaped here
+        # Specs supplied by code (built-in plugins), not services.yaml; their ids are reserved.
+        self.builtin: list[dict] = []
 
     # ---- definitions ----
-    def specs(self) -> list[dict]:
+    def _yaml_specs(self) -> list[dict]:
         if not self.path.exists():
             return []
-        return validate(yaml.safe_load(self.path.read_text()) or [])
+        reserved = {b["id"] for b in self.builtin}
+        rows = validate(yaml.safe_load(self.path.read_text()) or [])
+        return [r for r in rows if r["id"] not in reserved]
+
+    def specs(self) -> list[dict]:
+        return [*self._yaml_specs(), *({**b, "plugin": True} for b in self.builtin)]
+
+    def _check_editable(self, sid: str | None) -> None:
+        if sid in {b["id"] for b in self.builtin}:
+            raise ServiceError(f"{sid} belongs to a built-in plugin and cannot be edited here")
 
     def spec(self, sid: str) -> dict:
         s = next((x for x in self.specs() if x["id"] == sid), None)
@@ -103,13 +114,15 @@ class Services:
         return rows
 
     def upsert(self, row: dict) -> list[dict]:
-        rows = [r for r in self.specs() if r["id"] != row.get("id")]
+        self._check_editable(row.get("id"))
+        rows = [r for r in self._yaml_specs() if r["id"] != row.get("id")]
         rows = validate([*rows, row])
         self.path.write_text(yaml.safe_dump(rows, allow_unicode=True, sort_keys=False))
         return rows
 
     def remove(self, sid: str) -> list[dict]:
-        rows = [r for r in self.specs() if r["id"] != sid]
+        self._check_editable(sid)
+        rows = [r for r in self._yaml_specs() if r["id"] != sid]
         self.path.write_text(yaml.safe_dump(rows, allow_unicode=True, sort_keys=False))
         return rows
 

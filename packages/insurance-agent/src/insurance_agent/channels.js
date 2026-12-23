@@ -60,10 +60,10 @@ action('handoff',async()=>{requireCase();if(draft.synthetic)throw Error(tr('Demo
  handoffTask=await api('cases/'+current.id+'/handoffs','POST',{provider:$('provider').value,profile_revision:current.plan.profile_revision,consent:$('consent').checked});
  $('task').textContent=JSON.stringify(handoffTask,null,2);renderHandoff();});
 action('read-quote',async()=>{
- const file=$('quote-image').files[0];if(!file)throw Error(tr('Choose a screenshot first.','请先选择截图。'));if(file.size>10*1024*1024)throw Error(tr('Image must be under 10 MB.','图片不能超过 10 MB。'));
- const mime=file.type||(/\.hei[cf]$/i.test(file.name)?'image/heic':'application/octet-stream');
+ const file=$('quote-image').files[0];if(!file)throw Error(tr('Choose a screenshot or PDF first.','请先选择截图或 PDF。'));checkUpload(file);
+ const mime=uploadMime(file);
  const response=await fetch('/api/quote-evidence/image',{method:'POST',headers:{'Content-Type':mime,'X-Insurance-Client':'local-ui'},body:file});const r=await response.json();
- if(!response.ok)throw Error(tr('Could not recognize this screenshot locally. Enter the numbers yourself.','本机未能识别这张截图，请手动填写。'));
+ if(!response.ok)throw Error(tr('Could not read this file locally. Enter the numbers yourself.','本机未能读取这个文件，请手动填写。'));
  $('q-evidence').value=r.text;amountChips(r.amounts);});
 action('import',async()=>{requireCase();
  const total=$('q-total').value.trim().replace(/[$,\s]/g,'');if(!/^\d+(\.\d{1,2})?$/.test(total))throw Error(tr('Enter the first-year total in CAD.','请填写首年总额（加元）。'));

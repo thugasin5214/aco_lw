@@ -9,7 +9,16 @@ lowercase `id`, `version`, `name.en`, `ui_url`. `name.zh` and bilingual `descrip
 optional. The only supported `permissions` value is `["external_ui"]`.
 Use HTTPS or loopback HTTP; credentials, query strings, fragments and same-origin ACO UIs
 are rejected. The host does not fetch manifests from URLs, proxy requests, install dependencies,
-execute manifest scripts, share profile data or spawn the service. Iframes receive only `lang`.
+execute manifest scripts or share profile data. Iframes receive only `lang`.
+
+Manifests never carry commands. Built-in plugins shipped in this repo may have a service that
+ACO runs (`builtin_services` in `src/video_agent/plugins.py`): the Insurance plugin's service
+(`uv run --project packages/insurance-agent --extra browser insurance-agent serve --port 8791`)
+starts when the tab is enabled or ACO starts with it enabled, and stops when it is disabled,
+uninstalled or ACO exits. It applies only while the installed manifest equals the built-in one;
+a pasted look-alike manifest gets no service. If the port already answers (you started it
+yourself), ACO uses it and never stops it. It also appears in the console's service panel
+(start / stop / log, not editable). Its log is `data/services/ontario-insurance.log`.
 
 The Plugins tab installs pasted manifests or the built-in Insurance catalog entry. Installed
 plugins start disabled. Activate to register a tab; deactivate to remove its frame and prevent
@@ -23,6 +32,7 @@ API:
 - `POST /api/plugins`: validated manifest; duplicate IDs return 409.
 - `PUT /api/plugins/{id}/enabled?enabled=true|false`: activate/deactivate.
 - `DELETE /api/plugins/{id}`: remove registration, preserve external data.
+- `POST /api/plugins/{id}/service`: start an enabled built-in plugin's service again.
 
 Mutations require `X-Aco-Plugin-Client: local-ui` and a same-origin Origin when present.
 This is browser CSRF protection, not remote-user authentication: like the existing console,

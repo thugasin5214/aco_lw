@@ -1,8 +1,17 @@
-"""Tab plugins are declarative external UIs, never executable Python or shell packages."""
+"""Tab plugins are declarative external UIs, never executable Python or shell packages.
+
+Manifests never carry commands. Only built-in plugins shipped in this repo may have a service
+that aco starts and stops (see `builtin_services`), and only while the installed manifest still
+matches the built-in one exactly.
+"""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
+import shlex
+import shutil
 import sqlite3
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -54,11 +63,48 @@ INSURANCE = Manifest(
     version="0.1.0",
     name={"en": "Insurance", "zh": "保险助手"},
     description={
-        "en": "Standalone Ontario auto/home shopping. Live adapters pending.",
-        "zh": "独立安省车房险助手；真实网站自动询价尚未接通。",
+        "en": "Standalone Ontario auto/home shopping: text/image/PDF intake, insurer coverage, approval-gated browser autofill.",
+        "zh": "独立安省车房险助手：文字/图片/PDF 输入、保险公司覆盖率、逐步批准的浏览器代填。",
     },
     ui_url="http://127.0.0.1:8791/",
 )
+
+
+log = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _uv() -> str | None:
+    found = shutil.which("uv")
+    if found:
+        return found
+    for candidate in ("~/.local/bin/uv", "~/.cargo/bin/uv", "/opt/homebrew/bin/uv"):
+        path = Path(candidate).expanduser()
+        if path.is_file():
+            return str(path)
+    return None
+
+
+def builtin_services(root: Path = ROOT) -> dict[str, dict]:
+    """Plugin id -> a Services spec. Built from code, never from a manifest."""
+    package = root / "packages" / "insurance-agent"
+    uv = _uv()
+    if not uv or not (package / "pyproject.toml").is_file():
+        return {}
+    port = urlsplit(INSURANCE.ui_url).port
+    command = (
+        f"env -u VIRTUAL_ENV {shlex.quote(uv)} run --project {shlex.quote(str(package))} "
+        f"--extra browser insurance-agent serve --port {port}"
+    )
+    return {
+        INSURANCE.id: {
+            "id": INSURANCE.id,
+            "name": "Insurance (plugin)",
+            "start": command,
+            "port": port,
+            "note": "Started by aco while the Insurance tab is enabled",
+        }
+    }
 
 
 class PluginRegistry:
@@ -103,13 +149,68 @@ class PluginRegistry:
                 raise KeyError(key)
 
 
-def router(directory: Path):
+class PluginServices:
+    """Starts / stops the services of enabled built-in plugins through `Services`."""
+
+    def __init__(self, services, specs: dict[str, dict]):
+        self.services = services
+        self.specs = specs
+        services.builtin = list(specs.values())
+
+    def managed(self, manifest: dict) -> str | None:
+        if manifest.get("id") in self.specs and manifest == INSURANCE.model_dump():
+            return manifest["id"]
+        return None
+
+    def status(self, manifest: dict) -> dict | None:
+        key = self.managed(manifest)
+        if not key:
+            return None
+        st = self.services.status(self.services.spec(key))
+        return {"managed": True, "up": st["up"], "ours": st["ours"], "port": st.get("port")}
+
+    def ensure(self, manifest: dict) -> None:
+        key = self.managed(manifest)
+        if not key:
+            return
+        st = self.services.status(self.services.spec(key))
+        if not (st["up"] or st["pid"]):
+            self.services.start(key)
+
+    def release(self, manifest: dict) -> None:
+        """Stop the service only if aco started it; a service you started yourself stays up."""
+        key = self.managed(manifest)
+        if key and self.services.own_pid(key):
+            self.services.stop(key)
+
+    def start_enabled(self, registry: PluginRegistry) -> None:
+        for item in registry.list():
+            if item["enabled"]:
+                try:
+                    self.ensure(item["manifest"])
+                except Exception:
+                    log.exception("could not start plugin service %s", item["manifest"]["id"])
+
+    def stop_all(self, registry: PluginRegistry) -> None:
+        for item in registry.list():
+            with contextlib.suppress(Exception):
+                self.release(item["manifest"])
+
+
+def router(directory: Path, plugin_services: PluginServices | None = None):
     registry = PluginRegistry(directory)
     routes = APIRouter(prefix="/api/plugins")
 
+    def with_status(item: dict) -> dict:
+        service = plugin_services.status(item["manifest"]) if plugin_services else None
+        return {**item, "service": service}
+
     @routes.get("")
     def list_plugins():
-        return {"installed": registry.list(), "catalog": [INSURANCE.model_dump()]}
+        return {
+            "installed": [with_status(x) for x in registry.list()],
+            "catalog": [INSURANCE.model_dump()],
+        }
 
     def guard(request):
         if request.headers.get("x-aco-plugin-client") != "local-ui":
@@ -117,6 +218,12 @@ def router(directory: Path):
         origin = request.headers.get("origin")
         if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
             raise HTTPException(403, "Cross-origin plugin mutation denied")
+
+    def installed(key: str) -> dict:
+        item = next((x for x in registry.list() if x["manifest"]["id"] == key), None)
+        if item is None:
+            raise HTTPException(404, "Plugin not installed")
+        return item
 
     @routes.post("")
     def install(manifest: Manifest, request: Request):
@@ -133,19 +240,40 @@ def router(directory: Path):
     @routes.put("/{key}/enabled")
     def enable(key: str, request: Request, enabled: bool):
         guard(request)
+        manifest = installed(key)["manifest"]
+        registry.enable(key, enabled)
+        error = None
+        if plugin_services:
+            try:
+                (plugin_services.ensure if enabled else plugin_services.release)(manifest)
+            except Exception as exc:  # noqa: BLE001 — report, the tab state is already saved
+                error = str(exc)
+        return {"id": key, "enabled": enabled, "service_error": error}
+
+    @routes.post("/{key}/service")
+    def start_service(key: str, request: Request):
+        """Start (again) the service of an enabled built-in plugin, e.g. after it crashed."""
+        guard(request)
+        item = installed(key)
+        if not (plugin_services and plugin_services.managed(item["manifest"])):
+            raise HTTPException(400, "aco does not manage this plugin's service")
+        if not item["enabled"]:
+            raise HTTPException(409, "Enable the plugin first")
         try:
-            registry.enable(key, enabled)
-        except KeyError as exc:
-            raise HTTPException(404, "Plugin not installed") from exc
-        return {"id": key, "enabled": enabled}
+            plugin_services.ensure(item["manifest"])
+        except Exception as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return with_status(installed(key))
 
     @routes.delete("/{key}")
     def uninstall(key: str, request: Request):
         guard(request)
-        try:
-            registry.uninstall(key)
-        except KeyError as exc:
-            raise HTTPException(404, "Plugin not installed") from exc
+        manifest = installed(key)["manifest"]
+        if plugin_services:
+            with contextlib.suppress(Exception):
+                plugin_services.release(manifest)
+        registry.uninstall(key)
         return {"uninstalled": key, "external_data_preserved": True}
 
+    routes.registry = registry
     return routes

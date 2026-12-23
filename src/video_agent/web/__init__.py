@@ -79,11 +79,30 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
     studio = actions.studio
     store = studio.store
     registry = studio.orch.registry
-    app = FastAPI(title="aco_lw 控制台", docs_url=None, redoc_url=None)
+    from contextlib import asynccontextmanager
 
+    from ..plugins import PluginServices, builtin_services
     from ..plugins import router as plugin_router
 
-    app.include_router(plugin_router(cfg.data_dir))
+    # local services (ComfyUI, LM Studio, ...) plus the services of enabled built-in plugins
+    services = Services(
+        cfg.data_dir,
+        renders_busy=lambda: len(store.by_state("submitted", "running")),
+    )
+    plugin_services = PluginServices(services, builtin_services())
+    plugin_routes = plugin_router(cfg.data_dir, plugin_services)
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        # Built-in plugin services run while aco runs: started here, stopped on exit.
+        plugin_services.start_enabled(plugin_routes.registry)
+        try:
+            yield
+        finally:
+            plugin_services.stop_all(plugin_routes.registry)
+
+    app = FastAPI(title="aco_lw 控制台", docs_url=None, redoc_url=None, lifespan=lifespan)
+    app.include_router(plugin_routes)
 
     def slim(t: dict) -> dict:
         return {k: t.get(k) for k in TASK_KEYS}
@@ -823,10 +842,6 @@ def create_app(cfg: Settings, actions=None) -> FastAPI:
         return guard(lambda: _production().review(pid, stage, action, note, data, key, "web"))
 
     # ---- local services: a manual control panel (ComfyUI, LM Studio, other servers) ----
-    services = Services(
-        cfg.data_dir,
-        renders_busy=lambda: len(store.by_state("submitted", "running")),
-    )
     LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
 
     def local_only(request: Request) -> None:

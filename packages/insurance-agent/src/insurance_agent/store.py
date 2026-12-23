@@ -26,6 +26,10 @@ class Store:
                 "PRIMARY KEY(case_id,id))"
             )
             db.execute(
+                "CREATE TABLE IF NOT EXISTS answers (case_id TEXT, label TEXT, value TEXT, "
+                "PRIMARY KEY(case_id,label))"
+            )
+            db.execute(
                 "CREATE TABLE IF NOT EXISTS handoffs (id TEXT PRIMARY KEY, case_id TEXT, "
                 "body TEXT NOT NULL)"
             )
@@ -118,9 +122,29 @@ class Store:
             )
         return handoff
 
+    def answers(self, key):
+        """Answers the user gave to provider questions, reused across channels."""
+        self.get(key)
+        with self.connect() as db:
+            rows = db.execute("SELECT label,value FROM answers WHERE case_id=?", (key,))
+            return {label: json.loads(value) for label, value in rows}
+
+    def save_answers(self, key, answers: dict):
+        with self.connect() as db:
+            db.executemany(
+                "INSERT INTO answers VALUES (?,?,?) ON CONFLICT(case_id,label) "
+                "DO UPDATE SET value=excluded.value",
+                [(key, label, json.dumps(value)) for label, value in answers.items()],
+            )
+
+    def clear_answers(self, key):
+        with self.connect() as db:
+            db.execute("DELETE FROM answers WHERE case_id=?", (key,))
+
     def delete(self, key):
         self.get(key)
         with self.connect() as db:
+            db.execute("DELETE FROM answers WHERE case_id=?", (key,))
             db.execute("DELETE FROM quotes WHERE case_id=?", (key,))
             db.execute("DELETE FROM handoffs WHERE case_id=?", (key,))
             db.execute("DELETE FROM cases WHERE id=?", (key,))

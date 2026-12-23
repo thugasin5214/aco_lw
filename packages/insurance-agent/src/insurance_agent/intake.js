@@ -63,6 +63,8 @@ action('clear-draft',async()=>{if(!confirm(tr('Clear this draft? Saved cases are
 action('load',async()=>{const key=$('case-id').value.trim();if(!key)throw Error(tr('Enter a saved case ID.','请输入已保存的案例编号。'));if(!confirm(tr('Replace the current draft with this saved case?','用已保存案例替换当前草稿？')))return;const r=await api('cases/'+encodeURIComponent(key));draft={...r.case,synthetic:r.case.synthetic||false};activeStep=5;changed();buildForm();await persist();current={id:key,plan:r.plan};render(await api('cases/'+key+'/comparison'),r.quotes,[],false,[],r.case.scenario);});
 action('delete',async()=>{if(!confirm(tr('Delete this saved case and its quotes? The editable draft is separate.','删除已保存案例及其报价？可编辑草稿单独保留。')))return;await api('cases/'+encodeURIComponent($('case-id').value),'DELETE');current=null;$('case-id').value='';$('case-status').textContent=tr('Case deleted. Clear the draft separately if needed.','案例已删除，如需删除草稿请使用“清空草稿”。');$('task').textContent='';$('handoff-view').replaceChildren();$('results').hidden=true;});
 (async()=>{try{const r=await api('draft');draftRevision=r.revision;draft=r.draft||emptyDraft();draft.profile.applicant||={};draft.profile.home||={};draft.scenario.auto||={};draft.scenario.home||={};buildForm();$('intake-fields').disabled=false;$('draft-status').textContent=r.draft?tr('Draft restored from this device','已恢复本机草稿'):tr('New profile · nothing sent','新资料 · 尚未发送');}catch(e){showDraftError(e);}})();
+function uploadMime(file){if(file.type)return file.type;if(/\.pdf$/i.test(file.name))return 'application/pdf';if(/\.hei[cf]$/i.test(file.name))return 'image/heic';return 'application/octet-stream';}
+function checkUpload(file){const pdf=uploadMime(file)==='application/pdf',limit=pdf?25:10;if(file.size>limit*1024*1024)throw Error(tr(`File must be under ${limit} MB.`,`文件不能超过 ${limit} MB。`));return pdf;}
 let importVersion=0, proposals=[];
 $('intake-text').oninput=()=>{importVersion++;$('apply-suggestions').hidden=true;};
 $('intake-image').onchange=()=>{importVersion++;$('apply-suggestions').hidden=true;};
@@ -82,11 +84,11 @@ function showSuggestions(result){
 }
 action('extract-text',async()=>{const attempt=++importVersion;const input=$('intake-text').value.trim();if(!input)throw Error(tr('Enter a description first.','请先输入文字描述。'));const result=await api('intake/text','POST',{text:input});if(attempt===importVersion)showSuggestions(result);});
 action('extract-image',async()=>{
- const file=$('intake-image').files[0];if(!file)throw Error(tr('Choose an image first.','请先选择图片。'));if(file.size>10*1024*1024)throw Error(tr('Image must be under 10 MB.','图片不能超过 10 MB。'));
+ const file=$('intake-image').files[0];if(!file)throw Error(tr('Choose an image or PDF first.','请先选择图片或 PDF。'));const pdf=checkUpload(file);
  const attempt=++importVersion;$('intake-message').textContent=tr('Recognizing locally… First use may take a minute.','正在本机识别……首次使用可能需要一分钟。');
- const mime=file.type||(/\.hei[cf]$/i.test(file.name)?'image/heic':'application/octet-stream');
+ const mime=uploadMime(file);
  const response=await fetch('/api/intake/image',{method:'POST',headers:{'Content-Type':mime,'X-Insurance-Client':'local-ui'},body:file});const r=await response.json();
- if(!response.ok){$('intake-message').textContent='';throw Error(tr('Could not recognize this image locally. Try a clear PNG/JPG screenshot or paste the text.','本机未能识别这张图片，请换清晰的 PNG/JPG 截图，或直接粘贴文字。'));}
+ if(!response.ok){$('intake-message').textContent='';throw Error(r.detail==='pdf_locked'?tr('This PDF is password-protected. Open it, remove the password (or print to PDF), and try again.','这个 PDF 有密码保护。请打开后去掉密码（或“打印为 PDF”）再试。'):pdf?tr('Could not read this PDF locally. Try a screenshot or paste the text.','本机未能读取这个 PDF，请改用截图或直接粘贴文字。'):tr('Could not recognize this image locally. Try a clear PNG/JPG screenshot or paste the text.','本机未能识别这张图片，请换清晰的 PNG/JPG 截图，或直接粘贴文字。'));}
  if(attempt!==importVersion)return;$('intake-text').value=r.text;showSuggestions(r);
 });
 action('apply-suggestions',async()=>{

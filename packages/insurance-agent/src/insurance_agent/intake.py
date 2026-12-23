@@ -64,14 +64,14 @@ RULES = [
     ),
     (
         "profile.vehicles.0.make",
-        r"vehicle make|car make|品牌",
+        r"vehicle make|car make|make(?=\s*[:：=])|品牌",
         "text",
         "Vehicle 1 make",
         "车辆 1 品牌",
     ),
     (
         "profile.vehicles.0.model",
-        r"vehicle model|car model|型号",
+        r"vehicle model|car model|model(?=\s*[:：=])|型号",
         "text",
         "Vehicle 1 model",
         "车辆 1 型号",
@@ -209,6 +209,30 @@ def suggest(text: str):
     }
 
 
+MAX_PDF_PAGES = 20
+_TEXT_LAYER_MIN = 40  # characters; below this a page is treated as scanned and OCR'd
+
+
+def _vision_lines(handler) -> list[str]:
+    import Vision
+
+    request = Vision.VNRecognizeTextRequest.alloc().init()
+    request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+    request.setUsesLanguageCorrection_(True)
+    supported, _ = request.supportedRecognitionLanguagesAndReturnError_(None)
+    languages = [x for x in ("en-US", "zh-Hans", "fr-FR") if x in supported]
+    if languages:
+        request.setRecognitionLanguages_(languages)
+    success, _error = handler.performRequests_error_([request], None)
+    if not success:
+        raise ValueError("Vision could not read image")
+    observations = sorted(
+        request.results() or [],
+        key=lambda x: (-round(x.boundingBox().origin.y, 2), x.boundingBox().origin.x),
+    )
+    return [str(o.topCandidates_(1)[0].string()) for o in observations if o.topCandidates_(1)]
+
+
 def recognize_image(content: bytes) -> str:
     if sys.platform != "darwin":
         raise RuntimeError("local_ocr_unavailable")
@@ -236,25 +260,73 @@ def recognize_image(content: bytes) -> str:
             height = float(info.get(Quartz.kCGImagePropertyPixelHeight, 0))
             if width <= 0 or height <= 0 or width * height > 50_000_000:
                 raise ValueError("Invalid image dimensions")
-            request = Vision.VNRecognizeTextRequest.alloc().init()
-            request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
-            request.setUsesLanguageCorrection_(True)
-            supported, _ = request.supportedRecognitionLanguagesAndReturnError_(None)
-            languages = [x for x in ("en-US", "zh-Hans", "fr-FR") if x in supported]
-            if languages:
-                request.setRecognitionLanguages_(languages)
             handler = Vision.VNImageRequestHandler.alloc().initWithURL_options_(url, {})
-            success, _error = handler.performRequests_error_([request], None)
-            if not success:
-                raise ValueError("Vision could not read image")
-            observations = sorted(
-                request.results() or [],
-                key=lambda x: (-round(x.boundingBox().origin.y, 2), x.boundingBox().origin.x),
-            )
-            lines = [
-                str(o.topCandidates_(1)[0].string()) for o in observations if o.topCandidates_(1)
-            ]
-            return "\n".join(lines)[:20000]
+            return "\n".join(_vision_lines(handler))[:20000]
+    except Exception as exc:
+        raise RuntimeError("local_ocr_failed") from exc
+
+
+def _render_page(cg_page, scale: float = 2.0):
+    """Rasterize one CGPDFPage on a white background for OCR."""
+    import Quartz
+
+    box = Quartz.CGPDFPageGetBoxRect(cg_page, Quartz.kCGPDFCropBox)
+    width = max(1, min(int(box.size.width * scale), 5000))
+    height = max(1, min(int(box.size.height * scale), 7000))
+    space = Quartz.CGColorSpaceCreateDeviceRGB()
+    ctx = Quartz.CGBitmapContextCreate(
+        None, width, height, 8, 0, space, Quartz.kCGImageAlphaPremultipliedLast
+    )
+    Quartz.CGContextSetRGBFillColor(ctx, 1, 1, 1, 1)
+    Quartz.CGContextFillRect(ctx, Quartz.CGRectMake(0, 0, width, height))
+    Quartz.CGContextScaleCTM(ctx, width / box.size.width, height / box.size.height)
+    Quartz.CGContextTranslateCTM(ctx, -box.origin.x, -box.origin.y)
+    Quartz.CGContextDrawPDFPage(ctx, cg_page)
+    return Quartz.CGBitmapContextCreateImage(ctx)
+
+
+def recognize_pdf(content: bytes) -> str:
+    """Read a PDF locally: text layer, filled form fields, and OCR for scanned pages."""
+    if sys.platform != "darwin":
+        raise RuntimeError("local_ocr_unavailable")
+    try:
+        import objc
+        import Quartz
+        import Vision
+        from Foundation import NSData
+
+        with _LOCK, objc.autorelease_pool():
+            data = NSData.dataWithBytes_length_(content, len(content))
+            document = Quartz.PDFDocument.alloc().initWithData_(data)
+            if document is None:
+                raise ValueError("Invalid PDF")
+            if document.isLocked():
+                raise PermissionError("pdf_locked")
+            provider = Quartz.CGDataProviderCreateWithCFData(data)
+            cg_document = Quartz.CGPDFDocumentCreateWithProvider(provider)
+            parts = []
+            for index in range(min(document.pageCount(), MAX_PDF_PAGES)):
+                page = document.pageAtIndex_(index)
+                text = str(page.string() or "").strip()
+                fields = []
+                for annotation in page.annotations() or []:
+                    value = annotation.widgetStringValue()
+                    name = annotation.fieldName()
+                    if value and str(value).strip() and name:
+                        fields.append(f"{name}: {value}")
+                if len(text) < _TEXT_LAYER_MIN:
+                    image = _render_page(Quartz.CGPDFDocumentGetPage(cg_document, index + 1))
+                    handler = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(
+                        image, {}
+                    )
+                    text = "\n".join(_vision_lines(handler))
+                parts.append("\n".join([text, *fields]).strip())
+            result = "\n\n".join(x for x in parts if x)
+            if document.pageCount() > MAX_PDF_PAGES:
+                result += f"\n\n[Only the first {MAX_PDF_PAGES} pages were read]"
+            return result[:40000]
+    except PermissionError as exc:
+        raise RuntimeError("pdf_locked") from exc
     except Exception as exc:
         raise RuntimeError("local_ocr_failed") from exc
 

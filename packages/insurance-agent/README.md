@@ -5,8 +5,8 @@ An independent local package: no ACO, ComfyUI, video model or ACO database requi
 **Current status:** real quotes are collected through **assisted channels**: the page lists
 verified Ontario quote channels with the share of the auto market each reaches, prepares the
 answers from your saved profile, and imports the quote you get (screenshot recognized locally,
-or numbers typed in). The service never fills or submits a provider form itself; automated
-browser quoting is not connected. The portable `../../skills/ontario-insurance/SKILL.md` guides a separately
+or numbers typed in). Optional browser autofill fills the official form one page at a time,
+and only after you approve each step. The portable `../../skills/ontario-insurance/SKILL.md` guides a separately
 available browser-capable agent. Preparing a handoff does not launch that agent.
 
 ## Run
@@ -49,16 +49,19 @@ from silently overwriting newer changes. **Save draft** works with incomplete in
 **Save quote profile** creates a separate immutable case. Editing or importing information
 invalidates the selected case and consent until the updated profile is saved again.
 
-At the top, **用文字或图片辅助填写 / Fill from text or a photo** accepts:
+At the top, **用文字、图片或 PDF 辅助填写 / Fill from text, a photo or a PDF** accepts:
 
 - Typed fields or pasted text, preferably one `label: value` per line (English or Chinese).
 - PNG, JPG, HEIC/HEIF and WebP images up to 10 MB / 50 megapixels, including policy or quote screenshots.
+- PDFs up to 25 MB (first 20 pages), e.g. a policy declaration, pink slip or renewal notice. The text
+  layer and filled form-field values are read with PDFKit; pages without a text layer (scans) are
+  rendered and OCR'd. Password-protected PDFs are refused; remove the password first.
 
-Image OCR runs on this Mac using [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images),
+Image and PDF reading runs on this Mac using [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images),
 through PyObjC; no image/text is sent to an external recognition or model service. Originals
 are transient and removed after recognition. OCR text stays in the current page until cleared
-or reloaded. Only fields you confirm are saved to the draft. There is no general document upload
-archive, PDF reader or cloud OCR in this version. On non-macOS systems, use typed/pasted text.
+or reloaded. Only fields you confirm are saved to the draft. There is no document upload archive or cloud
+OCR in this version. On non-macOS systems, use typed/pasted text.
 
 Extraction is conservative and label-based, not arbitrary document understanding. It supports
 common address, vehicle, age, date and coverage amount fields. Unknown labels, ambiguous units
@@ -144,6 +147,31 @@ and exact coverage matches; stronger or weaker coverage is reported as different
 field-level differences. Annual-payment and monthly-payment alternatives rank separately.
 This is a cost comparison within user-selected coverage, not a licensed brokerage or an
 assessment of which coverage the household should buy.
+
+## Browser autofill (approval at every step)
+
+**Autofill in a browser window** (in **Get a real quote**) opens the channel's official quote
+form in a visible Chrome window (Playwright; `uv sync --extra browser`). For each page the
+panel lists every question found, the proposed value and where it came from (your profile,
+an earlier answer, or *needs your answer*), plus the button that would be pressed next.
+Nothing is typed, chosen or clicked on the site until you approve that step, and the approval
+names the site, the number of fields and the button.
+
+- Consent, terms and credit-check boxes are never proposed; you decide them each time.
+- Purchase / payment / bind buttons are refused even with approval.
+- Navigation to a host outside the channel's list is blocked until you allow that host.
+- CAPTCHA, sign-in or "access denied" pages pause the run; act in the window, then re-read.
+- Answers you type for questions not in the profile are remembered per case and proposed on
+  other sites; **Forget remembered answers** clears them. Runs, screenshots and page text are
+  kept in memory only.
+- When a page looks like a quote, **Use this page as quote evidence** captures its text and a
+  screenshot and suggests amounts for the import form.
+
+Checked on 2026-12-17 by reading first pages only (no data entered): CAA, Co-operators,
+RBC, belairdirect and Sonnet forms are read and prefilled; Allstate and Aviva Direct return
+"Access Denied" to a headless browser (a visible Chrome may pass); Desjardins starts with a
+consent step. No real quote has been completed end to end yet. `INSURANCE_AGENT_HEADLESS=1`
+runs headless; `INSURANCE_AGENT_BROWSER=chromium` uses Playwright's Chromium instead of Chrome.
 
 ## Extension points and limits
 
