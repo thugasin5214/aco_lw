@@ -588,6 +588,14 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
             ),
         )
 
+    def guard_release(ctx, a):
+        """You approved a call the data guard flagged: run it. Your approval covered the exact
+        call, so the tool's own approval step (run_command, mcp_call...) is not asked again."""
+        out = rt.tools[a["name"]].handler(ctx, a["args"])
+        if isinstance(out, Pending) and out.kind == "approval" and out.on_approve:
+            out = rt.tools[out.on_approve["tool"]].handler(ctx, out.on_approve["args"])
+        return out
+
     def run_command_approved(ctx, a):
         key = f"job:{ctx['run_id']}:{ctx['call_id']}"
         return Pending(
@@ -1222,6 +1230,7 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
     tools += general_tools(rt)
     hidden = [
         Tool("run_command_approved", "", _obj({}), "act", run_command_approved),
+        Tool("guard_release", "", _obj({}), "act", guard_release),
         Tool("mcp_call_approved", "", _obj({}), "act", mcp_call_approved),
         Tool("delegate_freevideo_approved", "", _obj({}), "act", delegate_freevideo_approved),
         Tool("delegate_agent_approved", "", _obj({}), "act", delegate_agent_approved),
@@ -1664,6 +1673,7 @@ class AgentRuntime:
         from .toolbox import Toolbox
 
         self.toolbox = Toolbox(self.cfg, self)
+        self.guard = self._make_guard()
         self.llm_control = None  # injected by Actions (switching / loading the local LLM)
         self.loras = LoraCatalog(self.cfg, studio.orch.registry)
         from .comfy_workflows import Catalog
@@ -1680,6 +1690,34 @@ class AgentRuntime:
         self.spec = tools_spec(self.tools)
         self._lock = threading.RLock()
         studio.orch.resources.listeners.append(self.on_resources_freed)
+
+    def _make_guard(self):
+        """The data guard hook (policies.yaml `data_guard`): checks outbound tool calls."""
+        from .config import ROOT, SECRET
+        from .data_guard import DataGuard
+        from .freevideo import DEFAULT_ROOT
+
+        secrets = [str(getattr(self.cfg, k, "") or "") for k in SECRET]
+        token = DEFAULT_ROOT / "agent" / "token"
+        with contextlib.suppress(OSError):  # read in-process only, to recognise it if it leaks
+            secrets.append(token.read_text().strip())
+        return DataGuard(
+            self.policies.data.get("data_guard") or {"enabled": False},
+            root=ROOT,
+            history=self.store.agent_msgs,
+            resolve=self.toolbox._resolve,
+            secrets=secrets,
+        )
+
+    def guard_message(self, tool: str, verdict) -> str:
+        lines = [tr("guard_ask", tool=tool)]
+        lines += [
+            "• " + tr(f"guard_det_{f.detector}") + ": " + f.detail
+            for f in verdict.findings
+            if f.action in ("ask", "block")
+        ]
+        lines.append(tr("guard_outbound") + "\n" + verdict.outbound[:1200])
+        return "\n".join(lines)
 
     # ---- context (stable prefix + verbatim replay) ----
     def system_prompt(self, project_id: str, session: dict | None) -> str:
@@ -2213,8 +2251,43 @@ class AgentRuntime:
         denied = self.policies.check(call["name"], args)
         if denied:  # execution policy: only refuses, never rewrites your parameters
             return self._tool_done(run, call, args, {"error": denied})
+        # data guard hook: may block the call or turn it into an approval of this exact call
+        verdict = self.guard.check(run["id"], call["name"], args)
+        if verdict.findings:
+            self.studio.log(
+                "agent",
+                "out",
+                f"🛡 {call['name']} → {verdict.action}: "
+                + "; ".join(f"{f.detector}:{f.detail}" for f in verdict.findings)[:300],
+            )
+        if verdict.action == "block":
+            details = "; ".join(
+                f"{f.detector}: {f.detail}" for f in verdict.findings if f.action == "block"
+            )
+            say(tr("guard_blocked", tool=call["name"], why=details))
+            return self._tool_done(
+                run,
+                call,
+                args,
+                {
+                    "error": f"blocked by the data guard ({details}). Local secrets, protected "
+                    "files and data read from them must not be sent to outside services."
+                },
+            )
         try:
-            out = tool.handler(ctx, args)
+            if verdict.action == "ask":
+                out = Pending(
+                    "approval",
+                    "approval",
+                    message=self.guard_message(call["name"], verdict),
+                    on_approve={
+                        "tool": "guard_release",
+                        "args": {"name": call["name"], "args": args},
+                    },
+                    bypassable=bool(self.guard.conf.get("bypass_skips_ask", False)),
+                )
+            else:
+                out = tool.handler(ctx, args)
         except (
             StudioError,
             ParamError,

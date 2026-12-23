@@ -81,3 +81,43 @@ execution:
 mcp:
   approval: unless_read_only
   servers: {}                          # per-server override, e.g. {exa: never}
+
+# Data guard: a hook the orchestrator runs before every tool call that can send data off this
+# machine. It blocks or asks before local data leaves (see src/video_agent/data_guard.py).
+# Actions per detector: block (refuse) | ask (your approval for that exact call) | log | off.
+data_guard:
+  enabled: true
+  bypass_skips_ask: false              # /permissions bypass does NOT skip data-guard approvals
+  rules:
+    secret: block                      # aco/env secret values, FreeVideo token, key formats
+    protected_path: block              # the outbound text names a protected file / directory
+    tainted: ask                       # repeats content this run read from protected data / memory
+    pii: ask                           # email, phone, SIN, card, postal code, VIN, licence
+  # tool -> argument fields that leave this machine; tools not listed are not checked
+  outbound:
+    web_fetch: [url]
+    download_document: [url]
+    mcp_call: [server, tool, args]
+    delegate_agent: [task]
+    delegate_freevideo: [task]
+    run_command: [command]             # only commands that can reach the network are checked
+  local_mcp_servers: []                # MCP servers running on this machine (not outbound)
+  protected_paths:                     # relative = repo root; ~ = home
+    - data/
+    - internal/
+    - ~/.ssh
+    - ~/.aws
+    - ~/.config
+    - ~/.netrc
+    - ~/memory
+    - ~/.local/share/insurance-agent
+    - ~/Library/Keychains
+    - ~/Documents/ChatGPT/jev/FreeVideo-local/agent
+  # results of these tools count as local data when their path is protected (taint tracking)
+  taint_sources: [read_file, search_file, inspect_pdf, inspect_xfa, fill_pdf, memory_read]
+  taint_always: [memory_read]          # always local data, whatever the arguments
+  allow_values: []                     # values you are fine sending (e.g. a public work email)
+  # external hook commands: get {"tool","args","run_id","findings"} as JSON on stdin and answer
+  # {"decision": "allow|log|ask|block", "reason": "..."} on stdout, or exit 2 to block.
+  # e.g. - {name: my-dlp, match: "web_fetch|mcp_call", command: "python3 ~/bin/dlp.py", timeout_s: 10, on_error: ask}
+  hooks: []

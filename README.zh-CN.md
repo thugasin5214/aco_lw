@@ -42,4 +42,8 @@ uv run pytest · uv run ruff check
 
 ## Tab 插件与保险助手
 
-[插件安装与激活](docs/tab-plugins.md) · [独立安省保险 Agent](packages/insurance-agent/README.md)。真实报价通过辅助式渠道获取，并显示各保险公司的市场覆盖率；自动填写保险网站表单尚未接通。
+[插件安装与激活](docs/tab-plugins.md) · [独立安省保险 Agent](packages/insurance-agent/README.md)。真实报价通过辅助式渠道获取，并显示各保险公司的市场覆盖率；可选浏览器代填，每一步都需批准。资料输入支持文字、图片和 PDF。启用保险标签时 ACO 会自动启动它的服务。
+
+## 数据保护
+
+Orchestrator 在执行可能把数据发到外部的工具调用（web_fetch、MCP、委派、联网命令）前会做检查：密钥和受保护路径直接拦截，个人信息和从本机数据读出的内容需要你批准。配置在 `policies.yaml` 的 `data_guard`，也可以接自己的 hook 命令。详见 [数据保护](docs/data-guard.md)。

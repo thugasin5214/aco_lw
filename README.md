@@ -42,4 +42,8 @@ Document preparation: [scoped file, download, clock and PDF tools](docs/document
 
 ## Tab plugins and insurance agent
 
-[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). Real quotes are collected through assisted channels with per-insurer market coverage; automated form filling on insurance websites is not connected.
+[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). Real quotes come from assisted channels with per-insurer market coverage, with optional browser autofill that waits for approval at every step. Intake accepts text, images and PDFs. Enabling the Insurance tab makes ACO start its service.
+
+## Data guard
+
+Before running a tool call that can send data off this machine (web_fetch, MCP, delegation, network commands), the orchestrator checks it: secrets and protected paths are blocked; personal information and content read from local data need your approval. Configured under `data_guard` in `policies.yaml`, with optional hook commands. See [Data guard](docs/data-guard.md).

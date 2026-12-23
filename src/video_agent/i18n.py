@@ -134,6 +134,20 @@ M: dict[str, tuple[str, str]] = {
     ),
     "btn_always": ("✅ Always ({r})", "✅ 始终允许（{r}）"),
     "agent_auto_approved": ("⚡ Auto-approved ({how}): {what}", "⚡ 已自动批准（{how}）：{what}"),
+    "guard_ask": (
+        "🛡 Data guard: {tool} would send what may be your local data off this machine. Approve only if that is fine:",
+        "🛡 数据保护：{tool} 要把可能是你本机数据的内容发到外部。确认没问题再批准：",
+    ),
+    "guard_blocked": (
+        "🛡 Data guard blocked {tool}: {why}",
+        "🛡 数据保护已拦截 {tool}：{why}",
+    ),
+    "guard_outbound": ("Would send:", "将要发出的内容："),
+    "guard_det_secret": ("secret", "密钥"),
+    "guard_det_protected_path": ("protected path", "受保护路径"),
+    "guard_det_tainted": ("content read from local data", "来自本机数据的内容"),
+    "guard_det_pii": ("personal information", "个人信息"),
+    "guard_det_hook": ("hook", "hook"),
     "perm_how_bypass": ("bypass mode", "bypass 模式"),
     "perm_how_rule": ("always-allow rule", "始终允许规则"),
     "perm_now": (
