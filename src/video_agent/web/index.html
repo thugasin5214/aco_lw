@@ -252,12 +252,15 @@ kbd{font:11.5px ui-monospace,monospace;border:1px solid var(--line);border-radiu
     <button class="tab" data-view="progress" data-t="tab.progress">Progress</button>
     <button class="tab" data-view="runbook" data-t="tab.runbook">Runbook</button>
     <button class="tab" data-view="architecture" data-t="tab.architecture">Architecture</button>
+    <button class="tab" data-view="plugins" data-t="tab.plugins">Plugins</button>
     <button class="btn sm" onclick="openSettings()" data-t="settings">⚙ Settings</button>
     <select class="sm lang" id="lang" aria-label="Language"><option value="en">EN</option><option value="zh">中文</option></select>
   </nav>
 </header>
 <main>
   <div class="banner" id="banner"></div>
+
+  <section class="view" id="v-plugins"><div class="card"><h2 data-t="tab.plugins">Plugins</h2><div id="plugin-list"></div><p id="plugin-note"></p><label><span data-t="plugin.manifest">Install manifest JSON</span><textarea id="plugin-manifest" rows="8" style="width:100%"></textarea></label><button class="btn" id="plugin-install" data-t="plugin.install">Install</button><p id="plugin-error" role="alert"></p></div></section>
 
   <section class="view on" id="v-flow">
     <div class="layout">
@@ -832,6 +835,85 @@ document.addEventListener("keydown", e => {
   e.preventDefault();
 }, true);
 
+I18N.en["tab.plugins"] = "Plugins";
+I18N.zh["tab.plugins"] = "插件";
+I18N.en["plugin.manifest"] = "Install manifest JSON";
+I18N.zh["plugin.manifest"] = "安装插件 manifest JSON";
+I18N.en["plugin.install"] = "Install";
+I18N.zh["plugin.install"] = "安装";
+let pluginData = {installed: [], catalog: []};
+const pt = (en, zh) => LANG === "zh" ? zh : en;
+async function pluginRequest(path, method, body){
+  const response = await fetch("/api/plugins" + path, {method, headers: {"Content-Type":"application/json", "X-Aco-Plugin-Client":"local-ui"}, ...(body ? {body:JSON.stringify(body)} : {})});
+  const data = await response.json();
+  if (!response.ok) throw Error(JSON.stringify(data.detail || data));
+  return data;
+}
+async function pluginAction(fn){
+  try { await fn(); document.getElementById("plugin-error").textContent = ""; await loadPlugins(); }
+  catch(e) { document.getElementById("plugin-error").textContent = e.message; }
+}
+async function loadPlugins(){
+  pluginData = await pluginRequest("", "GET");
+  const enabled = new Set(pluginData.installed.filter(p => p.enabled).map(p => "plugin-" + p.manifest.id));
+  document.querySelectorAll("[data-plugin]").forEach(el => {if (!enabled.has(el.dataset.plugin)) el.remove();});
+  for (const p of pluginData.installed.filter(p => p.enabled)){
+    const m = p.manifest, id = "plugin-" + m.id;
+    let button = document.querySelector(`button[data-view="${id}"]`);
+    if (!button){
+      button = document.createElement("button"); button.className = "tab"; button.dataset.view = id; button.dataset.plugin = id;
+      button.onclick = () => show(id); document.querySelector("header nav").append(button);
+      const section = document.createElement("section"); section.className = "view"; section.id = "v-" + id; section.dataset.plugin = id;
+      const note = document.createElement("p"); note.className = "hint plugin-status";
+      const frame = document.createElement("iframe"); frame.dataset.src = m.ui_url;
+      frame.title = m.name.en; frame.sandbox = "allow-scripts allow-forms allow-same-origin allow-downloads allow-popups allow-popups-to-escape-sandbox";
+      frame.referrerPolicy = "no-referrer"; frame.style = "width:100%;height:78vh;border:0;border-radius:12px";
+      section.append(note,frame); document.querySelector("main").append(section);
+    }
+    button.textContent = m.name[LANG] || m.name.en;
+    pluginStatus(p);
+  }
+  const list = document.getElementById("plugin-list"); list.replaceChildren();
+  for (const p of pluginData.installed){
+    const row = document.createElement("p"), m = p.manifest;
+    const text = document.createElement("span"); text.textContent = `${m.name[LANG] || m.name.en} · ${m.version} · ${m.ui_url} · ${serviceLabel(p)} `; row.append(text);
+    const toggle = document.createElement("button"); toggle.className="btn"; toggle.textContent = p.enabled ? pt("Disable","停用") : pt("Enable","激活");
+    toggle.onclick = () => pluginAction(() => pluginRequest(`/${m.id}/enabled?enabled=${!p.enabled}`,"PUT"));
+    const remove = document.createElement("button"); remove.className="btn"; remove.textContent=pt("Uninstall","卸载");
+    remove.onclick = () => pluginAction(() => pluginRequest(`/${m.id}`,"DELETE"));
+    row.append(toggle, remove); list.append(row);
+  }
+  for (const m of pluginData.catalog.filter(m => !pluginData.installed.some(p => p.manifest.id === m.id))){
+    const install = document.createElement("button"); install.className="btn"; install.textContent=pt("Install ","安装 ")+(m.name[LANG] || m.name.en);
+    install.onclick=() => pluginAction(() => pluginRequest("","POST",m)); list.append(install);
+  }
+  document.getElementById("plugin-note").textContent=pt("Installing a manifest registers a tab only. Built-in plugins (Insurance) are started by aco while enabled and stopped when disabled or when aco exits; other plugins' services must be started separately. Disabling or uninstalling preserves their data.","安装 manifest 只注册 tab。内置插件（保险助手）启用时由 aco 启动，停用或 aco 退出时停止；其他插件的服务需自行启动。停用或卸载都保留数据。");
+  if (view && view.startsWith("plugin-") && !enabled.has(view)) show("plugins");
+}
+function serviceLabel(p){
+  const sv = p.service;
+  if (!sv) return pt("service: start it yourself", "服务：需自行启动");
+  if (sv.up) return sv.ours ? pt("service: running (started by aco)", "服务：运行中（aco 启动）") : pt("service: running (started elsewhere)", "服务：运行中（外部启动）");
+  return p.enabled ? pt("service: starting / stopped", "服务：启动中或已停止") : pt("service: off", "服务：未启动");
+}
+let pluginWait = null;
+function pluginStatus(p){
+  // Load the frame only when its service answers; aco-managed services may need a few seconds.
+  const id = "plugin-" + p.manifest.id, section = document.getElementById("v-" + id);
+  if (!section) return;
+  const note = section.querySelector(".plugin-status"), frame = section.querySelector("iframe");
+  const sv = p.service, ready = !sv || sv.up;
+  note.replaceChildren(document.createTextNode(sv ? serviceLabel(p) : pt("Independent service. If blank, start the service and check its URL: ", "独立服务。如果页面空白，请启动服务并检查地址：") + p.manifest.ui_url));
+  if (sv && !sv.up){
+    const retry = document.createElement("button"); retry.className = "btn sm"; retry.textContent = pt("Start service", "启动服务");
+    retry.onclick = () => pluginAction(() => pluginRequest(`/${p.manifest.id}/service`, "POST"));
+    note.append(" ", retry);
+  }
+  frame.dataset.ready = ready ? "1" : "";
+  if (ready && view === id){ const src = `${frame.dataset.src}?lang=${LANG}`; if (!frame.src.endsWith(src)) frame.src = src; }
+  if (!ready && view === id && !pluginWait) pluginWait = setTimeout(() => { pluginWait = null; loadPlugins().catch(() => {}); }, 2000);
+}
+document.getElementById("plugin-install").onclick=() => pluginAction(() => pluginRequest("","POST",JSON.parse(document.getElementById("plugin-manifest").value)));
 /* ================= nav ================= */
 document.querySelectorAll("header .tab").forEach(b => b.onclick = () => show(b.dataset.view));
 function show(v){
@@ -840,7 +922,9 @@ function show(v){
   document.querySelectorAll("header .tab").forEach(x => x.classList.toggle("on", x.dataset.view === v));
   document.querySelectorAll(".view").forEach(x => x.classList.toggle("on", x.id === "v-" + v));
   const f = document.querySelector(`#v-${v} iframe`); const src = `${f?.dataset.src}?lang=${LANG}`;
-  if (f && !f.src.endsWith(src)) f.src = src;
+  if (f && f.dataset.ready !== "" && !f.src.endsWith(src)) f.src = src;
+  if (v.startsWith("plugin-")) loadPlugins().catch(() => {});
+  if (v === "plugins") loadPlugins().catch(e => {document.getElementById("plugin-error").textContent=e.message;});
   refreshAll(true);
 }
 document.querySelectorAll("#v-gallery .tab").forEach(b => b.onclick = () => {
@@ -851,7 +935,7 @@ document.querySelectorAll("#v-gallery .tab").forEach(b => b.onclick = () => {
 $("#flow-project").onchange = () => { selNode = null; keys.g = ""; refreshAll(); };
 $("#proj-filter").onchange = () => renderProjects();
 $("#proj-new").onclick = async () => { const n = prompt(t("new.project")); if (n) { const p = await act("/api/projects", {name:n}); if (p) { selProject = p.id; selSession = null; } } };
-$("#lang").onchange = e => { LANG = e.target.value; try { localStorage.setItem("lang", LANG); } catch {} applyStatic(); keys = {}; detailKey = ""; refreshAll(true); };
+$("#lang").onchange = e => { LANG = e.target.value; try { localStorage.setItem("lang", LANG); } catch {} applyStatic(); keys = {}; detailKey = ""; loadPlugins().catch(() => {}); refreshAll(true); };
 
 /* ================= header ================= */
 async function pollSystem(){
@@ -1743,7 +1827,7 @@ function renderServices(){
          ${s.up && s.can_stop ? `${s.start ? `<button class="btn sm" onclick="svcAct('${esc(s.id)}','restart')">${t("svc.restart")}</button>` : ""}
            <button class="btn sm danger" onclick="svcAct('${esc(s.id)}','stop')">${t("svc.stop")}</button>` : ""}
          ${s.up && !s.can_stop ? `<span class="hint">${t("svc.notours")}</span>` : ""}
-         <button class="btn sm" onclick="svcEdit('${esc(s.id)}')">${t("edit")}</button>`;
+         ${s.plugin ? "" : `<button class="btn sm" onclick="svcEdit('${esc(s.id)}')">${t("edit")}</button>`}`;
     return `<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line);gap:8px;flex-wrap:wrap">
       <b>${esc(s.name || s.id)}</b> ${state}
       <span class="hint">${s.pid ? "pid " + s.pid + (s.ours && !s.builtin ? " · " + t("svc.ours") : "") : ""}${s.health ? " · " + esc(s.health) : s.port ? " · :" + s.port : ""}</span>
@@ -1981,6 +2065,7 @@ async function refreshAll(force){
   try { const st = await api("/api/settings"); COMFY_URL = st.comfy_url || COMFY_URL; if (!LANG) LANG = st.language || "en"; } catch { if (!LANG) LANG = "en"; }
   if (!I18N[LANG]) LANG = "en";
   applyStatic();
+  try { await loadPlugins(); } catch {}
   // #bench/RUN1,RUN2 opens that comparison directly (shareable)
   const [v0, arg] = (location.hash.slice(1) || "flow").split("/");
   show(v0);

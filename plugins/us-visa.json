@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "us-visa",
+  "version": "0.1.0",
+  "name": {
+    "en": "US Visa",
+    "zh": "美签助手"
+  },
+  "ui_url": "http://127.0.0.1:8792/",
+  "description": {
+    "en": "Local US visa helper: DS-160 prep profile, document checklist, AIS appointment refresh (Toronto by default).",
+    "zh": "本机美签助手：DS-160 准备资料、材料清单、AIS 预约刷新（默认多伦多）。"
+  },
+  "permissions": [
+    "external_ui"
+  ]
+}

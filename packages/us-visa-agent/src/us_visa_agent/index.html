@@ -1,0 +1,90 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>US Visa Agent</title>
+<style>
+:root{font:15px/1.6 system-ui;color:#1d2a3a;background:#f4f6f9}body{max-width:1000px;margin:auto;padding:24px}
+h1{font-size:28px;margin:4px 0}h2{font-size:18px;margin:0 0 8px}p,small{color:#56657a}
+.card{background:#fff;border:1px solid #dbe2ec;border-radius:10px;padding:18px;margin:14px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.spread{justify-content:space-between}
+button,select,input,textarea{font:inherit;border:1px solid #c6d0de;border-radius:7px;padding:7px 10px;background:#fff;color:inherit}
+button{cursor:pointer}button.primary{background:#1f4e8c;color:#fff;border-color:#1f4e8c}button.danger{color:#a32020;border-color:#e3b4b4}
+.badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#e8eef7;color:#1f4e8c}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}
+label.f{display:flex;flex-direction:column;font-size:13px;color:#3a4a60}label.f input{margin-top:2px}
+.req::after{content:" *";color:#c33}.miss{color:#a35d00}.tabs button[aria-selected=true]{background:#1f4e8c;color:#fff}
+.notice{border-left:3px solid #1f4e8c;padding:6px 10px;margin:6px 0;background:#f7f9fc}
+#msg{min-height:22px}
+</style>
+<header class="row spread"><div><span class="badge">LOCAL · 只在本机</span><h1>美国签证助手 · US Visa</h1></div>
+<span id="msg" role="status"></span></header>
+<p>资料、AIS 账号和预约记录只保存在本机（~/.local/share/us-visa-agent）。本插件只会连接 ais.usvisa-info.com；aco 的本地 agent 可以帮你填写资料，但看不到 AIS 密码。</p>
+<nav class="row tabs" role="tablist">
+<button data-tab="profile" aria-selected="true">申请资料 Profile</button>
+<button data-tab="docs">材料清单 Documents</button>
+<button data-tab="appt">预约刷新 Appointments</button>
+</nav>
+
+<section class="card" id="tab-profile">
+<div class="row spread"><h2>DS-160 准备资料</h2><span id="missing" class="miss"></span></div>
+<p>按 DS-160 的分组填写。必填项标 *。这里只是准备，最终在 ceac.state.gov 由你本人提交。</p>
+<div id="form"></div>
+<div class="row" style="margin-top:12px"><button class="primary" id="save">保存 Save</button><button class="danger" id="wipe">清空资料 Clear</button><small id="rev"></small></div>
+</section>
+
+<section class="card" id="tab-docs" hidden>
+<div class="row"><h2>面谈材料清单</h2><input id="cat" placeholder="B1/B2, F-1, H-1B ..."><button id="docs-go">生成</button></div>
+<ul id="docs"></ul>
+</section>
+
+<section class="card" id="tab-appt" hidden>
+<h2>AIS 登录</h2>
+<div class="row"><span id="login-state"></span>
+<input id="email" type="email" placeholder="AIS email" autocomplete="username">
+<input id="password" type="password" placeholder="AIS password" autocomplete="current-password">
+<button id="login">保存登录</button><button class="danger" id="logout">删除登录</button></div>
+<small>密码只存本机文件（权限 0600），不会出现在任何接口返回里，aco 的 agent 也读不到。</small>
+<hr>
+<h2>刷新设置</h2>
+<div class="row">
+<label class="f">领馆 Consulate<select id="facility"></select></label>
+<label class="f">最早可去 Earliest<input id="earliest" type="date"></label>
+<label class="f">最晚 Latest<input id="latest" type="date"></label>
+<label class="f">间隔（分钟，≥3）<input id="interval" type="number" min="3" step="1" style="width:90px"></label>
+<label class="f">至少提前（天）<input id="improve" type="number" min="1" style="width:80px"></label>
+<label class="f"><span>自动改约 Auto-book</span><input id="auto" type="checkbox"></label>
+</div>
+<div class="row" style="margin-top:10px"><button id="apply">保存设置</button><button class="primary" id="start">开始刷新</button><button id="stop">停止</button><button id="check">现在查一次</button></div>
+<small>AIS 会锁住刷得太勤的账号，建议保持 10 分钟。自动改约会取消现有预约，只在时间窗内生效。</small>
+<hr>
+<div class="row spread"><h2>状态</h2><span id="watching" class="badge"></span></div>
+<div id="status"></div>
+<h2 style="margin-top:12px">通知</h2><div id="notices"></div>
+</section>
+
+<script>
+const $=s=>document.querySelector(s);
+async function api(path,method='GET',body){const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json','X-Visa-Client':'local-ui'},...(body?{body:JSON.stringify(body)}:{})});const j=await r.json();if(!r.ok)throw Error(j.error||JSON.stringify(j.detail||j));return j;}
+function say(t,bad){$('#msg').textContent=t;$('#msg').style.color=bad?'#a32020':'#1f4e8c';}
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.setAttribute('aria-selected',x===b));['profile','docs','appt'].forEach(t=>$('#tab-'+t).hidden=t!==b.dataset.tab);if(b.dataset.tab==='appt')refresh();});
+let rev=0,layout=[];
+async function loadProfile(){const f=await api('form');layout=f.form;$('#facility').innerHTML=f.facilities.map(x=>`<option value="${x}">${x[0].toUpperCase()+x.slice(1)}</option>`).join('');const p=await api('profile');rev=p.revision;
+$('#form').innerHTML=layout.map(s=>`<details ${s.section==='personal'?'open':''}><summary><strong>${esc(s.label_zh)} · ${esc(s.label)}</strong></summary><div class="grid">`+s.fields.map(x=>`<label class="f"><span class="${x.required?'req':''}">${esc(x.label_zh)} · ${esc(x.label)}</span><input data-k="${s.section}.${x.key}" value="${esc((p.data[s.section]||{})[x.key])}"></label>`).join('')+'</div></details>').join('');
+showMissing(p);}
+function showMissing(p){$('#missing').textContent=p.missing.length?`还缺 ${p.missing.length} 项必填`:'必填项已齐';$('#rev').textContent='revision '+p.revision;rev=p.revision;}
+$('#save').onclick=async()=>{const data={};document.querySelectorAll('#form input').forEach(i=>{const[s,k]=i.dataset.k.split('.');if(i.value.trim())(data[s]=data[s]||{})[k]=i.value.trim();});try{showMissing(await api('profile','PUT',{data,revision:rev}));say('已保存');}catch(e){say(e.message,1);}};
+$('#wipe').onclick=async()=>{if(!confirm('清空全部申请资料？'))return;await api('profile','DELETE');await loadProfile();say('已清空');};
+$('#docs-go').onclick=async()=>{const r=await api('checklist?lang=zh&category='+encodeURIComponent($('#cat').value));$('#docs').innerHTML=r.documents.map(d=>`<li>${esc(d)}</li>`).join('');};
+$('#login').onclick=async()=>{try{await api('login','POST',{email:$('#email').value,password:$('#password').value});$('#password').value='';say('登录已保存');refresh();}catch(e){say(e.message,1);}};
+$('#logout').onclick=async()=>{if(!confirm('删除保存的 AIS 登录？'))return;await api('login','DELETE');refresh();};
+function conf(){return{facility:$('#facility').value,earliest:$('#earliest').value,latest:$('#latest').value,interval_s:Math.round(($('#interval').value||10)*60),min_improve_days:+($('#improve').value||1),auto_book:$('#auto').checked};}
+async function watch(action){try{if($('#auto').checked&&action!=='stop'&&!window._autoOk){if(!confirm('自动改约会在发现更早位置时直接取消现有预约并改到新时间。确定开启？'))return;window._autoOk=1;}render(await api('watch','PUT',{action,...conf()}));say(action==='start'?'已开始刷新':action==='stop'?'已停止':'设置已保存');}catch(e){say(e.message,1);}}
+$('#apply').onclick=()=>watch('config');$('#start').onclick=()=>watch('start');$('#stop').onclick=()=>watch('stop');
+$('#check').onclick=async()=>{say('正在查 AIS……');try{const r=await api('check','POST');say(r.error?r.error:`最早 ${r.earliest_available||'-'}`,!!r.error);refresh();}catch(e){say(e.message,1);}};
+async function book(d,t){if(!confirm(`改约到 ${d} ${t}？这会取消现在的预约。`))return;say('正在改约……');try{const r=await api('book','POST',{date:d,time:t});say(`改约成功：${r.date} ${r.time}`);refresh();}catch(e){say(e.message,1);}}
+function render(st){const s=st.settings;$('#login-state').textContent=st.login_saved?'✅ 已保存登录':'⚠️ 未保存登录';$('#watching').textContent=st.watching?'刷新中':'未刷新';
+$('#facility').value=s.facility;$('#earliest').value=s.earliest||'';$('#latest').value=s.latest||'';$('#interval').value=Math.round(s.interval_s/60);$('#improve').value=s.min_improve_days;$('#auto').checked=!!s.auto_book;
+const l=st.last_check||{};$('#status').innerHTML=`<p>领馆：${esc(st.facility)} · 现在的预约：${esc(st.current_appointment||'-')}<br>上次检查：${esc(l.at||'-')} · 最早：${esc(l.earliest_available||'-')} · 更早可选：${esc((l.better_dates||[]).join(', ')||'-')}${l.error?'<br><span class="miss">'+esc(l.error)+'</span>':''}</p>`+((l.better_dates||[]).length&&l.times_for_best?.length?'<div class="row">'+l.times_for_best.slice(0,4).map(t=>`<button data-d="${esc(l.better_dates[0])}" data-t="${esc(t)}">改约 ${esc(l.better_dates[0])} ${esc(t)}</button>`).join('')+'</div>':'');
+document.querySelectorAll('#status button[data-d]').forEach(b=>b.onclick=()=>book(b.dataset.d,b.dataset.t));}
+async function refresh(){try{render(await api('status'));const n=(await api('notices')).notices.reverse();$('#notices').innerHTML=n.map(x=>`<div class="notice">#${x.id} ${x.kind==='slot'?`🗓 ${esc(x.facility)} ${esc(x.date)}（${esc((x.times||[]).join(', '))}）现在 ${esc(x.current||'-')}`:x.kind==='booked'?`✅ 已改约 ${esc(x.date)} ${esc(x.time)}（原 ${esc(x.previous||'-')}，${esc(x.by)}）`:`⚠️ ${esc(x.reason||x.kind)}`}</div>`).join('')||'<small>暂无</small>';}catch(e){say(e.message,1);}}
+loadProfile().catch(e=>say(e.message,1));setInterval(()=>{if(!$('#tab-appt').hidden)refresh();},30000);
+</script>

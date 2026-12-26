@@ -39,3 +39,13 @@ uv run pytest · uv run ruff check
 Runtime data (SQLite, per-task manifests and outputs, baseline packs, uploads) lives in `data/` and is not tracked by git.
 
 Document preparation: [scoped file, download, clock and PDF tools](docs/document-tools.md).
+
+## Tab plugins and insurance agent
+
+[Plugin installation and activation](docs/tab-plugins.md) · [Independent Ontario Insurance Agent](packages/insurance-agent/README.md). Real quotes come from assisted channels with per-insurer market coverage, with optional browser autofill that waits for approval at every step. Intake accepts text, images and PDFs. Enabling the Insurance tab makes ACO start its service.
+
+**US Visa** ([package](packages/us-visa-agent/README.md)): a local helper for applying from Canada. It keeps a DS-160 prep profile, builds the interview document checklist and refreshes AIS (`ais.usvisa-info.com/en-ca`) for an earlier interview (Toronto by default). Enable the 美签助手 / US Visa tab to start its service (port 8792); enter the AIS login on that page. aco's local agent prepares the application with the `visa_*` tools and skill `us-visa`. Chat / Telegram: `/visa`, `/visa check`, `/visa on|off`, `/visa window FROM [TO]`, `/visa facility NAME`, `/visa book DATE [TIME]`. Earlier slots are pushed with "book" buttons. Booking cancels the current appointment, so it always asks first, even under bypass. The profile is local-only: see the data guard below.
+
+## Data guard
+
+Before running a tool call that can send data off this machine (web_fetch, MCP, delegation, network commands), the orchestrator checks it: secrets and protected paths are blocked; personal information and content read from local data need your approval. Configured under `data_guard` in `policies.yaml`, with optional hook commands. The US visa profile is local-only: a conversation that read it stays on the local LLM (no online model, fallback or agent), online agents cannot read it, and outbound calls repeating it are blocked. See [Data guard](docs/data-guard.md).

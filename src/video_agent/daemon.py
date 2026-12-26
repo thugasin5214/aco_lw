@@ -613,6 +613,19 @@ class Actions:
                     )
                 )
                 return True
+            if (
+                kind == "v"
+            ):  # "book this slot" on a visa notice: ask once more (it cancels the old one)
+                day, _, at = rest.partition(":")
+                say(
+                    tr("visa_book_confirm", d=day, t=at),
+                    [[(tr("btn_confirm_book"), f"vb:{rest}"), (tr("btn_keep"), "noop")]],
+                )
+                return True
+            if kind == "vb":
+                day, _, at = rest.partition(":")
+                self._visa_job(lambda: self.runtime.visa.book(day, at or None), say, booked=True)
+                return True
             if kind == "noop":
                 return True
         except StudioError as e:
@@ -667,6 +680,8 @@ class Actions:
                 say(str(e))
                 return
             say(tr("fv_started"))
+        elif cmd == "/visa":
+            self._visa_command(args, say)
         elif cmd == "/pause":
             store.set_kv("paused", True)
             cur = self.worker.stop_current() if self.worker and args[:1] == ["now"] else None
@@ -852,6 +867,65 @@ class Actions:
         else:
             say(tr("unknown_cmd"))
 
+    # ---- US visa plugin (visa_plugin.py; the profile and AIS login live in the plugin) ----
+    def _visa_job(self, fn, say: Reply, booked: bool = False) -> None:
+        from .visa_plugin import VisaPluginError
+
+        def job() -> None:
+            try:
+                out = fn()
+            except (VisaPluginError, ValueError) as e:
+                say(tr("not_done", e=e))
+                return
+            if booked:
+                say(visa_notice_text({"kind": "booked", **out})[0])
+            elif "available_dates" in out:
+                say(
+                    tr(
+                        "visa_check_result",
+                        f=out["facility"],
+                        e=out["earliest_available"] or "-",
+                        b=", ".join(out["better_dates"][:5]) or "-",
+                        err=f"\n⚠️ {out['error']}" if out.get("error") else "",
+                    ),
+                    visa_buttons(out["better_dates"][:1], out["times_for_best"]),
+                )
+            else:
+                say(visa_status_text(out))
+
+        threading.Thread(target=job, name="visa", daemon=True).start()
+
+    def _visa_command(self, args: list[str], say: Reply) -> None:
+        v = self.runtime.visa
+        sub = args[0].lower() if args else ""
+        if not sub:
+            self._visa_job(v.status, say)
+        elif sub == "check":
+            say(tr("visa_checking"))
+            self._visa_job(v.check, say)
+        elif sub in ("on", "off", "start", "stop"):
+            self._visa_job(lambda: v.watch("start" if sub in ("on", "start") else "stop"), say)
+        elif sub == "window" and len(args) >= 2:
+            conf = {"earliest": args[1], "latest": args[2] if len(args) > 2 else ""}
+            self._visa_job(lambda: v.watch("config", **conf), say)
+        elif sub == "facility" and len(args) == 2:
+            self._visa_job(lambda: v.watch("config", facility=args[1].lower()), say)
+        elif sub == "interval" and len(args) == 2:
+            try:
+                secs = int(float(args[1]) * 60)
+            except ValueError:
+                say(tr("visa_usage"))
+                return
+            self._visa_job(lambda: v.watch("config", interval_s=secs), say)
+        elif sub == "book" and len(args) >= 2:
+            day, at = args[1], args[2] if len(args) > 2 else ""
+            say(
+                tr("visa_book_confirm", d=day, t=at),
+                [[(tr("btn_confirm_book"), f"vb:{day}:{at}"), (tr("btn_keep"), "noop")]],
+            )
+        else:
+            say(tr("visa_usage"))
+
     def status_text(self) -> str:
         m = memory.snapshot()
         p = self.studio.current_project()
@@ -912,6 +986,59 @@ class Actions:
                 c=f"{c} / {n}" if n else "-",
             )
         return out
+
+
+def visa_buttons(dates: list[str], times: list[str]) -> list | None:
+    """Up to 3 "book" buttons for the best date (each asks for confirmation once more)."""
+    if not dates or not times:
+        return None
+    d = dates[0]
+    return [[(tr("visa_btn_book", d=d, t=t), f"v:{d}:{t}") for t in times[:3]]]
+
+
+def visa_status_text(st: dict) -> str:
+    s, last = st.get("settings") or {}, st.get("last_check") or {}
+    shown = "-"
+    if last:
+        shown = f"{last.get('at', '')} · {last.get('earliest_available') or '-'}"
+        if last.get("error"):
+            shown += f" · ⚠️ {last['error'][:120]}"
+    return tr(
+        "visa_status",
+        f=st.get("facility", "-"),
+        w=tr("visa_on" if st.get("watching") else "visa_off"),
+        i=round((s.get("interval_s") or 600) / 60, 1),
+        lo=s.get("earliest") or "-",
+        hi=s.get("latest") or "-",
+        login="✓" if st.get("login_saved") else "✗",
+        cur=st.get("current_appointment") or "-",
+        last=shown,
+    )
+
+
+def visa_notice_text(n: dict) -> tuple[str, list | None]:
+    """A plugin notice → (message, buttons). Dates only: no profile data goes to the chat."""
+    if n.get("kind") == "booked":
+        text = tr(
+            "visa_booked_notice",
+            by=n.get("by", "-"),
+            f=n.get("facility", ""),
+            d=n.get("date"),
+            t=n.get("time"),
+            prev=n.get("previous") or "-",
+        )
+        return text, None
+    if n.get("kind") == "slot":
+        text = tr(
+            "visa_found",
+            f=n.get("facility", ""),
+            d=n["date"],
+            t=", ".join(n.get("times") or []) or "-",
+            cur=n.get("current") or "-",
+            more=", ".join(n.get("more") or []) or "-",
+        )
+        return text, visa_buttons([n["date"]], n.get("times") or [])
+    return tr("visa_stopped", e=n.get("reason") or n.get("kind")), None
 
 
 class Daemon:
@@ -1055,6 +1182,21 @@ class Daemon:
                     return run(name)
         raise Park(why)
 
+    def notify_visa(self, notice: dict) -> None:
+        text, buttons = visa_notice_text(notice)
+        self.studio.log("system", "out", text, **({"buttons": buttons} if buttons else {}))
+        if self.bot:
+            self.bot.broadcast(text, buttons)
+
+    def visa_enabled(self) -> bool:
+        from .plugins import US_VISA, PluginRegistry
+
+        try:
+            items = PluginRegistry(self.cfg.data_dir).list()
+        except Exception:  # noqa: BLE001 — no registry yet: nothing to relay
+            return False
+        return any(i["enabled"] and i["manifest"]["id"] == US_VISA.id for i in items)
+
     def notify_film(self, prod: dict, key: str) -> None:
         text = tr(key, p=prod["title"])
         self.studio.log("system", "out", text, prod["project_id"])
@@ -1099,6 +1241,13 @@ class Daemon:
         threading.Thread(target=self.worker.heartbeat, name="heartbeat", daemon=True).start()
         threading.Thread(
             target=self.actions.planner_loop, args=(self.stop,), name="planner", daemon=True
+        ).start()
+        # US visa plugin: relay its notices (earlier slot, booking) while its tab is enabled
+        threading.Thread(
+            target=self.actions.runtime.visa.relay_loop,
+            args=(self.stop, self.notify_visa, self.visa_enabled),
+            name="visa-relay",
+            daemon=True,
         ).start()
         if self.bot:
             threading.Thread(

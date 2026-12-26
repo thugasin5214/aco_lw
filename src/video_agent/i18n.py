@@ -134,6 +134,64 @@ M: dict[str, tuple[str, str]] = {
     ),
     "btn_always": ("✅ Always ({r})", "✅ 始终允许（{r}）"),
     "agent_auto_approved": ("⚡ Auto-approved ({how}): {what}", "⚡ 已自动批准（{how}）：{what}"),
+    "guard_ask": (
+        "🛡 Data guard: {tool} would send what may be your local data off this machine. Approve only if that is fine:",
+        "🛡 数据保护：{tool} 要把可能是你本机数据的内容发到外部。确认没问题再批准：",
+    ),
+    "guard_blocked": (
+        "🛡 Data guard blocked {tool}: {why}",
+        "🛡 数据保护已拦截 {tool}：{why}",
+    ),
+    "guard_outbound": ("Would send:", "将要发出的内容："),
+    "guard_det_secret": ("secret", "密钥"),
+    "guard_det_protected_path": ("protected path", "受保护路径"),
+    "guard_det_tainted": ("content read from local data", "来自本机数据的内容"),
+    "guard_det_pii": ("personal information", "个人信息"),
+    "guard_det_hook": ("hook", "hook"),
+    "guard_det_local_only": ("local-only data (visa profile)", "仅限本机的数据（美签资料）"),
+    "guard_local_only_no_local": (
+        "this conversation holds local-only data (visa profile) and the primary model is online; switch planner_backend to a local model",
+        "这段对话含仅限本机的数据（美签资料），而主模型是在线模型；请把 planner_backend 换成本地模型",
+    ),
+    "guard_local_only_refused": (
+        "🛡 {tool} refused: the visa profile is only shown to the local LLM (use /model local).",
+        "🛡 已拒绝 {tool}：美签资料只给本地 LLM 看（请用 /model local）。",
+    ),
+    # US visa plugin
+    "visa_book_approval": (
+        "Reschedule the US visa interview to {d} {t}?\nThis CANCELS the current appointment.{why}",
+        "把美签面谈改约到 {d} {t}？\n这会取消现在的预约。{why}",
+    ),
+    "visa_found": (
+        "🗓 Earlier US visa slot at {f}: {d} (times: {t}). Current appointment: {cur}.\nOther dates: {more}",
+        "🗓 美签 {f} 有更早的位置：{d}（时间：{t}）。现在的预约：{cur}。\n其它日期：{more}",
+    ),
+    "visa_booked_notice": (
+        "✅ US visa interview rescheduled ({by}): {f} {d} {t} (was {prev}).",
+        "✅ 美签面谈已改约（{by}）：{f} {d} {t}（原来 {prev}）。",
+    ),
+    "visa_stopped": ("⚠️ US visa refresher stopped: {e}", "⚠️ 美签刷新已停止：{e}"),
+    "visa_btn_book": ("Book {d} {t}", "改约 {d} {t}"),
+    "btn_confirm_book": ("Yes, reschedule", "确认改约"),
+    "visa_book_confirm": (
+        "Reschedule to {d} {t}? This cancels the current appointment.",
+        "确认改约到 {d} {t}？这会取消现在的预约。",
+    ),
+    "visa_status": (
+        "US visa · {f} · refresher {w} (every {i} min)\nWindow: {lo} → {hi} · login saved: {login}\nCurrent appointment: {cur}\nLast check: {last}",
+        "美签 · {f} · 刷新{w}（每 {i} 分钟）\n时间窗：{lo} → {hi} · 已保存登录：{login}\n现在的预约：{cur}\n上次检查：{last}",
+    ),
+    "visa_on": ("on", "中"),
+    "visa_off": ("off", "已关"),
+    "visa_checking": ("Checking AIS…", "正在查 AIS……"),
+    "visa_check_result": (
+        "{f}: earliest {e}; better than current: {b}{err}",
+        "{f}：最早 {e}；比现在预约更早的：{b}{err}",
+    ),
+    "visa_usage": (
+        "/visa · /visa check · /visa on|off · /visa window YYYY-MM-DD [YYYY-MM-DD] · /visa facility toronto · /visa interval MIN · /visa book YYYY-MM-DD [HH:MM]\nProfile and AIS login: the 美签助手 / US Visa plugin tab.",
+        "/visa · /visa check · /visa on|off · /visa window 起 [止] · /visa facility toronto · /visa interval 分钟 · /visa book YYYY-MM-DD [HH:MM]\n申请资料和 AIS 登录在插件页「美签助手」。",
+    ),
     "perm_how_bypass": ("bypass mode", "bypass 模式"),
     "perm_how_rule": ("always-allow rule", "始终允许规则"),
     "perm_now": (
@@ -440,6 +498,7 @@ HELP = (
 /llm · /llm use NAME · /llm load · /llm unload
 /memory · /memory add TEXT · /memory del ID
 /pack current baseline pack
+/visa [check|on|off|window|facility|interval|book] US visa appointments (plugin; Toronto by default)
 /whoami show your chat_id
 Anything else: a request or note — wakes the LLM.""",
     """aco_lw 命令（不唤醒 LLM）：
@@ -461,6 +520,7 @@ Anything else: a request or note — wakes the LLM.""",
 /llm · /llm use 名称 · /llm load · /llm unload
 /memory · /memory add 文本 · /memory del 编号
 /pack 当前基准包
+/visa [check|on|off|window|facility|interval|book] 美签预约（插件，默认多伦多）
 /whoami 显示 chat_id
 其它文字：新需求或批注，会唤醒 LLM 理解。""",
 )

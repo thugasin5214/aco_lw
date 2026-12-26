@@ -23,6 +23,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import jsonschema
@@ -587,6 +588,14 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
                 key, lambda: tb.mcp.call(a["server"], a["tool"], a.get("args") or {})
             ),
         )
+
+    def guard_release(ctx, a):
+        """You approved a call the data guard flagged: run it. Your approval covered the exact
+        call, so the tool's own approval step (run_command, mcp_call...) is not asked again."""
+        out = rt.tools[a["name"]].handler(ctx, a["args"])
+        if isinstance(out, Pending) and out.kind == "approval" and out.on_approve:
+            out = rt.tools[out.on_approve["tool"]].handler(ctx, out.on_approve["args"])
+        return out
 
     def run_command_approved(ctx, a):
         key = f"job:{ctx['run_id']}:{ctx['call_id']}"
@@ -1220,8 +1229,10 @@ def build_tools(rt: AgentRuntime) -> dict[str, Tool]:
         ),
     ]
     tools += general_tools(rt)
+    tools += visa_tools(rt)
     hidden = [
         Tool("run_command_approved", "", _obj({}), "act", run_command_approved),
+        Tool("guard_release", "", _obj({}), "act", guard_release),
         Tool("mcp_call_approved", "", _obj({}), "act", mcp_call_approved),
         Tool("delegate_freevideo_approved", "", _obj({}), "act", delegate_freevideo_approved),
         Tool("delegate_agent_approved", "", _obj({}), "act", delegate_agent_approved),
@@ -1627,6 +1638,141 @@ def general_tools(rt: AgentRuntime) -> list[Tool]:
     ]
 
 
+def visa_tools(rt: AgentRuntime) -> list[Tool]:
+    """The US visa plugin (visa_plugin.py). The applicant profile is local-only data: the data
+    guard keeps it away from online models and outbound tools (policies.yaml data_guard
+    local_only). Booking cancels the current appointment, so it needs your button every time
+    (bypass does not skip it); the AIS login and auto-booking stay on the plugin page."""
+
+    def job(ctx, fn) -> Pending:
+        key = f"job:{ctx['run_id']}:{ctx['call_id']}"
+        return Pending("event", key, start=lambda: rt.toolbox.jobs.start(key, fn))
+
+    def visa_profile(ctx, a):
+        return job(ctx, lambda: {**rt.visa.profile(), "form": rt.visa.form()["form"]})
+
+    def visa_profile_update(ctx, a):
+        updates = a.get("updates") or {}
+        if not isinstance(updates, dict) or not updates:
+            return Done({"error": 'updates must be an object like {"passport.number": "..."}'})
+        return job(ctx, lambda: rt.visa.update_profile(updates, a.get("revision")))
+
+    def visa_checklist(ctx, a):
+        return job(ctx, lambda: rt.visa.checklist(a.get("category") or "", a.get("lang") or "en"))
+
+    def visa_status(ctx, a):
+        return job(ctx, rt.visa.status)
+
+    def visa_check(ctx, a):
+        return job(ctx, rt.visa.check)
+
+    def visa_watch(ctx, a):
+        conf = {
+            k: a[k]
+            for k in ("facility", "earliest", "latest", "interval_s", "min_improve_days")
+            if a.get(k) not in (None, "")
+        }
+        return job(ctx, lambda: rt.visa.watch(a.get("action") or "config", **conf))
+
+    def visa_book(ctx, a):
+        try:
+            date.fromisoformat(a["date"])
+        except ValueError:
+            return Done({"error": "date must be YYYY-MM-DD"})
+        return Pending(
+            "approval",
+            "",
+            tr(
+                "visa_book_approval",
+                d=a["date"],
+                t=a.get("time") or "?",
+                why=f"\n{a['reason']}" if a.get("reason") else "",
+            ),
+            on_approve={"tool": "visa_book_approved", "args": a},
+            bypassable=False,
+        )
+
+    def visa_book_approved(ctx, a):
+        return job(ctx, lambda: rt.visa.book(a["date"], a.get("time")))
+
+    facilities = "toronto (default), vancouver, calgary, ottawa, montreal, quebec, halifax"
+    return [
+        Tool(
+            "visa_profile",
+            "Read the applicant's US visa profile from the US Visa plugin (DS-160 answers "
+            "grouped by section, revision, the still-missing required fields, and the form "
+            "layout). Local-only data: never send it to web pages, MCP servers or other agents.",
+            _obj({}),
+            "wait",
+            visa_profile,
+        ),
+        Tool(
+            "visa_profile_update",
+            "Fill or correct profile fields with facts the user gave you: updates is "
+            '{"section.field": value} (e.g. {"passport.number": "AB123456"}); an empty '
+            "value clears a field. Pass the revision you read to avoid overwriting edits made "
+            "on the plugin page meanwhile. Never invent values.",
+            _obj({"updates": {"type": "object"}, "revision": I}, ["updates"]),
+            "act",
+            visa_profile_update,
+        ),
+        Tool(
+            "visa_checklist",
+            "Interview document checklist for a visa category (default: the profile's "
+            "trip.visa_category). lang: en | zh.",
+            _obj({"category": S, "lang": S}),
+            "wait",
+            visa_checklist,
+        ),
+        Tool(
+            "visa_status",
+            "US visa appointment refresher state: consulate, window, whether it is watching, "
+            "current appointment, last check, recent bookings, whether an AIS login is saved.",
+            _obj({}),
+            "wait",
+            visa_status,
+        ),
+        Tool(
+            "visa_check",
+            "Check AIS once now for interview dates at the configured consulate: available "
+            "dates, the ones better than the current appointment inside the window, and the "
+            "times of the best one.",
+            _obj({}),
+            "wait",
+            visa_check,
+        ),
+        Tool(
+            "visa_watch",
+            "Start / stop the plugin's background refresher (it notifies the user of earlier "
+            f"slots) or only change settings: facility ({facilities}), earliest / latest "
+            "(YYYY-MM-DD window), interval_s (≥ 180; keep the 600 default — AIS locks accounts "
+            "that poll too often).",
+            _obj(
+                {
+                    "action": {"type": "string", "enum": ["start", "stop", "config"]},
+                    "facility": S,
+                    "earliest": S,
+                    "latest": S,
+                    "interval_s": I,
+                    "min_improve_days": I,
+                },
+                ["action"],
+            ),
+            "act",
+            visa_watch,
+        ),
+        Tool(
+            "visa_book",
+            "Reschedule the interview to an available date and time from the latest "
+            "visa_check. It cancels the current appointment, so the user approves every time.",
+            _obj({"date": S, "time": S, "reason": S}, ["date"]),
+            "approval",
+            visa_book,
+        ),
+        Tool("visa_book_approved", "", _obj({}), "act", visa_book_approved),
+    ]
+
+
 def _first_line(p: Pending) -> str:
     lines = [x for x in (p.message or "").splitlines() if x.strip()]
     return " ".join(lines[:2])[:300]
@@ -1664,6 +1810,7 @@ class AgentRuntime:
         from .toolbox import Toolbox
 
         self.toolbox = Toolbox(self.cfg, self)
+        self.guard = self._make_guard()
         self.llm_control = None  # injected by Actions (switching / loading the local LLM)
         self.loras = LoraCatalog(self.cfg, studio.orch.registry)
         from .comfy_workflows import Catalog
@@ -1676,10 +1823,42 @@ class AgentRuntime:
         self.send_files: Callable[[str, list], None] = lambda ch, items: self.say_for(ch)(
             "\n".join(f"📎 {cap}: {p}" for p, cap in items)
         )
+        from .visa_plugin import VisaPlugin
+
+        # the US visa plugin (packages/us-visa-agent), reached over its loopback API
+        self.visa = VisaPlugin(self.cfg)
         self.tools = build_tools(self)
         self.spec = tools_spec(self.tools)
         self._lock = threading.RLock()
         studio.orch.resources.listeners.append(self.on_resources_freed)
+
+    def _make_guard(self):
+        """The data guard hook (policies.yaml `data_guard`): checks outbound tool calls."""
+        from .config import ROOT, SECRET
+        from .data_guard import DataGuard
+        from .freevideo import DEFAULT_ROOT
+
+        secrets = [str(getattr(self.cfg, k, "") or "") for k in SECRET]
+        token = DEFAULT_ROOT / "agent" / "token"
+        with contextlib.suppress(OSError):  # read in-process only, to recognise it if it leaks
+            secrets.append(token.read_text().strip())
+        return DataGuard(
+            self.policies.data.get("data_guard") or {"enabled": False},
+            root=ROOT,
+            history=self.store.agent_msgs,
+            resolve=self.toolbox._resolve,
+            secrets=secrets,
+        )
+
+    def guard_message(self, tool: str, verdict) -> str:
+        lines = [tr("guard_ask", tool=tool)]
+        lines += [
+            "• " + tr(f"guard_det_{f.detector}") + ": " + f.detail
+            for f in verdict.findings
+            if f.action in ("ask", "block")
+        ]
+        lines.append(tr("guard_outbound") + "\n" + verdict.outbound[:1200])
+        return "\n".join(lines)
 
     # ---- context (stable prefix + verbatim replay) ----
     def system_prompt(self, project_id: str, session: dict | None) -> str:
@@ -1868,7 +2047,40 @@ class AgentRuntime:
         except Exception as e:  # noqa: BLE001 — no key / model configured: stop and say why
             return "park", f"{name}: {e}"
 
+    def _online_run(self, run: dict) -> bool:
+        """An online model or agent sees this run's tool results."""
+        if run["status"] == "delegated":
+            return True
+        return any(
+            m["role"] == "assistant" and (m.get("meta") or {}).get("online")
+            for m in self.store.agent_msgs(run["id"])
+        )
+
+    def local_only(self, run: dict) -> bool:
+        """The conversation holds local-only data (data_guard.local_only, e.g. the visa profile)
+        in this run or an earlier run of its session: it must stay on the local LLM. Sticky per
+        session, because earlier runs' replies and summaries carry into later prompts."""
+        sid = run.get("session_id")
+        key = f"local_only:{sid or run['id']}"
+        if self.store.get_kv(key):
+            return True
+        runs = self.store.runs(sid) if sid else [run]
+        if any(self.guard.local_only_hit(r["id"]) for r in runs):
+            self.store.set_kv(key, True)
+            return True
+        return False
+
+    def _choose_local(self, run: dict):
+        """Local-only conversations: the local primary backend or wait for it, never online."""
+        primary = self.planner.backend
+        if not getattr(primary, "local", False):
+            return "park", tr("guard_local_only_no_local")
+        ok, why = self.studio.orch.resources.llm_admit()
+        return ("backend", primary) if ok else ("park", why)
+
     def _choose(self, run: dict):
+        if self.local_only(run):
+            return self._choose_local(run)
         picked = self._chosen_brain(run)
         if picked:
             return picked
@@ -1917,7 +2129,11 @@ class AgentRuntime:
             res = self._call(backend, run, rm, stuck)
         # local LLM error / unavailable: fall back once as configured, otherwise mark failed
         except Exception as e:
-            kind, alt = self._fallback(run, f"{backend.name} failed: {e}")
+            kind, alt = (
+                ("park", "local only")
+                if self.local_only(run)
+                else self._fallback(run, f"{backend.name} failed: {e}")
+            )
             if kind == "backend" and alt is not backend:
                 log.warning(
                     "agent backend %s failed, falling back to %s: %s", backend.name, alt.name, e
@@ -1955,6 +2171,7 @@ class AgentRuntime:
             res.text or None,
             tool_calls=calls or None,
             reasoning=res.reasoning,
+            online=not getattr(backend, "local", False),
             **extra,
             **res.stats(),
         )
@@ -2213,8 +2430,55 @@ class AgentRuntime:
         denied = self.policies.check(call["name"], args)
         if denied:  # execution policy: only refuses, never rewrites your parameters
             return self._tool_done(run, call, args, {"error": denied})
+        if call["name"] in self.guard.local_only_tools() and self._online_run(run):
+            say(tr("guard_local_only_refused", tool=call["name"]))
+            return self._tool_done(
+                run,
+                call,
+                args,
+                {
+                    "error": f"{call['name']} returns local-only data and may only be used by the "
+                    "local LLM; this run is on an online model or agent. Ask the user to switch "
+                    "/model local and ask again."
+                },
+            )
+        # data guard hook: may block the call or turn it into an approval of this exact call
+        verdict = self.guard.check(run["id"], call["name"], args)
+        if verdict.findings:
+            self.studio.log(
+                "agent",
+                "out",
+                f"🛡 {call['name']} → {verdict.action}: "
+                + "; ".join(f"{f.detector}:{f.detail}" for f in verdict.findings)[:300],
+            )
+        if verdict.action == "block":
+            details = "; ".join(
+                f"{f.detector}: {f.detail}" for f in verdict.findings if f.action == "block"
+            )
+            say(tr("guard_blocked", tool=call["name"], why=details))
+            return self._tool_done(
+                run,
+                call,
+                args,
+                {
+                    "error": f"blocked by the data guard ({details}). Local secrets, protected "
+                    "files and data read from them must not be sent to outside services."
+                },
+            )
         try:
-            out = tool.handler(ctx, args)
+            if verdict.action == "ask":
+                out = Pending(
+                    "approval",
+                    "approval",
+                    message=self.guard_message(call["name"], verdict),
+                    on_approve={
+                        "tool": "guard_release",
+                        "args": {"name": call["name"], "args": args},
+                    },
+                    bypassable=bool(self.guard.conf.get("bypass_skips_ask", False)),
+                )
+            else:
+                out = tool.handler(ctx, args)
         except (
             StudioError,
             ParamError,

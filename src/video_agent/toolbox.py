@@ -40,6 +40,10 @@ BLOCKED = [
         "ComfyUI / FreeVideo 只能经编排器的生成工具使用",
     ),
     (re.compile(r"agent/token"), "FreeVideo agent token 不能被读取"),
+    (
+        re.compile(r"us-visa-agent"),
+        "美签资料、AIS 登录和插件 token 只经美签插件的工具使用（visa_*）",
+    ),
     (re.compile(r"\b(pkill|killall)\b|\bkill\s+-?\w*\s*\d"), "不结束进程（可能是别人的任务）"),
     (
         re.compile(r"workplace/localvideo\b"),

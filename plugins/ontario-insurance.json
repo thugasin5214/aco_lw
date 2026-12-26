@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "id": "ontario-insurance",
+  "version": "0.1.0",
+  "name": {"en": "Insurance", "zh": "保险助手"},
+  "description": {"en": "Standalone Ontario auto/home shopping: text/image/PDF intake, insurer coverage, approval-gated browser autofill.", "zh": "独立安省车房险助手：文字/图片/PDF 输入、保险公司覆盖率、逐步批准的浏览器代填。"},
+  "ui_url": "http://127.0.0.1:8791/",
+  "permissions": ["external_ui"]
+}
