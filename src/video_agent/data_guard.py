@@ -14,7 +14,11 @@ Detectors:
 - protected_path: the outbound text names a protected file or directory (e.g. `curl -F f=@data/x`).
 - tainted:        the text repeats content this run read from protected local files or memory
                   (8+ consecutive words, or the same email / long number).
-- pii:            email, phone, SIN, card number, Canadian postal code, VIN, Ontario licence.
+- pii:            email, phone, SIN, card number, Canadian postal code, VIN, Ontario licence,
+                  passport number, DS-160 application ID.
+- local_only:     the text repeats content this run got from a `local_only` tool (the US visa
+                  profile): blocked by default. Such runs also never use an online model or
+                  agent (`local_only_hit`, enforced in agent.py).
 
 External hooks (`data_guard.hooks`) are commands you configure: they get the call as JSON on
 stdin and answer `{"decision": "allow|ask|block", "reason": "..."}` on stdout (or exit 2 to
@@ -104,6 +108,16 @@ PII_PATTERNS: list[tuple[str, re.Pattern, Callable[[str], bool] | None]] = [
         None,
     ),
     (
+        "passport number",
+        re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,2}\d{6,8}(?![A-Za-z0-9])"),
+        None,
+    ),
+    (
+        "DS-160 application ID",
+        re.compile(r"(?<![A-Za-z0-9])AA[0-9A-Z]{8}(?![A-Za-z0-9])"),
+        lambda m: any(c.isdigit() for c in m[2:]),
+    ),
+    (
         "driver's licence",
         re.compile(r"(?<![A-Za-z0-9])[A-Z]\d{4}[- ]?\d{5}[- ]?\d{5}(?![A-Za-z0-9])"),
         None,
@@ -125,7 +139,7 @@ MAX_TAINT_CHARS = 400_000
 
 @dataclass
 class Finding:
-    detector: str  # secret | protected_path | tainted | pii | hook
+    detector: str  # secret | protected_path | tainted | local_only | pii | hook
     action: str  # log | ask | block
     detail: str  # human-readable, never contains a secret value
 
@@ -164,6 +178,50 @@ def _atoms(text: str) -> set[str]:
     return out
 
 
+def _is_error(content: str) -> bool:
+    """A refused / failed tool result carries no data."""
+    try:
+        data = json.loads(content)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(data, dict) and "error" in data and len(data) <= 3
+
+
+def _profile_values(source: str) -> set[str]:
+    """Distinctive string values in a JSON tool result (names, numbers, addresses): any value of
+    5+ characters that is not a plain word, lower-cased. Labels and keys are skipped."""
+    try:
+        data = json.loads(source)
+    except (TypeError, ValueError):
+        return set()
+    out: set[str] = set()
+    skip = {
+        # layout and generic answers that also appear in public pages (visa types, cities...)
+        "form", "label", "label_zh", "missing", "key", "section", "field",
+        "visa_category", "location", "status", "sex", "marital_status", "payer",
+        "photo_ok", "all_no", "length_of_stay", "issuing_country", "nationality",
+        "birth_country", "languages", "occupation",
+    }  # fmt: skip
+
+    def walk(v, key=""):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k not in skip:
+                    walk(x, k)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x, key)
+        elif isinstance(v, str):
+            s = v.strip().lower()
+            distinctive = len(s) >= 5 and (" " in s or "@" in s or any(c.isdigit() for c in s))
+            name = len(s) >= 4 and key in ("surname", "given_names", "native_name", "number")
+            if distinctive or name:
+                out.add(s)
+
+    walk(data)
+    return out
+
+
 def _flatten(value) -> str:
     if isinstance(value, str):
         return value
@@ -193,7 +251,8 @@ class DataGuard:
         return bool(self.conf.get("enabled", True))
 
     def rule(self, detector: str) -> str:
-        action = (self.conf.get("rules") or {}).get(detector, "ask")
+        default = "block" if detector == "local_only" else "ask"
+        action = (self.conf.get("rules") or {}).get(detector, default)
         return action if action in ACTIONS else "ask"
 
     def outbound_fields(self, tool: str) -> list[str] | None:
@@ -209,8 +268,18 @@ class DataGuard:
     # ---- the hook ----
     def check(self, run_id: str, tool: str, args: dict) -> Verdict:
         verdict = Verdict()
+        if not self.enabled:
+            return verdict
+        sink = (self.conf.get("local_only_sinks") or {}).get(tool)
+        if sink is not None:
+            # memory goes into every later system prompt, online models included: local-only
+            # data must not be written there
+            text = "\n".join(_flatten(args[f]) for f in sink if args.get(f) not in (None, ""))
+            verdict.outbound = text
+            self._local_only(run_id, unquote_plus(text), verdict)
+            return verdict
         fields_ = self.outbound_fields(tool)
-        if not self.enabled or fields_ is None:
+        if fields_ is None:
             return verdict
         if tool == "mcp_call" and args.get("server") in set(
             self.conf.get("local_mcp_servers") or []
@@ -227,6 +296,7 @@ class DataGuard:
         self._secrets(decoded, verdict)
         self._paths(decoded, verdict)
         self._tainted(run_id, decoded, verdict)
+        self._local_only(run_id, decoded, verdict)
         self._pii(decoded, verdict)
         self._hooks(run_id, tool, args, verdict)
         return verdict
@@ -261,6 +331,46 @@ class DataGuard:
                 if re.search(r"(?<![\w.~/-])" + re.escape(form) + r"(?=$|[/\s'\"])", bare):
                     verdict.add(Finding("protected_path", action, raw))
                     break
+
+    def local_only_tools(self) -> set[str]:
+        return set(self.conf.get("local_only") or [])
+
+    def _local_only_texts(self, run_id: str) -> list[tuple[str, str]]:
+        """(tool name, result text) of every done result this run got from a local_only tool."""
+        names = self.local_only_tools()
+        if not (names and self.history):
+            return []
+        calls: dict[str, str] = {}
+        out = []
+        for m in self.history(run_id):
+            if m.get("role") == "assistant":
+                for c in m.get("tool_calls") or []:
+                    if isinstance(c, dict) and c.get("id"):
+                        calls[c["id"]] = c.get("name", "")
+            elif m.get("role") == "tool" and m.get("status") == "done" and m.get("content"):
+                name = calls.get(m.get("tool_call_id") or "", m.get("name") or "")
+                if name in names and not _is_error(m["content"]):
+                    out.append((name, m["content"][:MAX_TAINT_CHARS]))
+        return out
+
+    def local_only_hit(self, run_id: str) -> bool:
+        """This run holds local-only data: it must stay on the local LLM."""
+        return self.enabled and bool(self._local_only_texts(run_id))
+
+    def _local_only(self, run_id: str, text: str, verdict: Verdict) -> None:
+        action = self.rule("local_only")
+        if action == "off":
+            return
+        shingles, atoms = _shingles(_norm_tokens(text)), _atoms(text)
+        for name, source in self._local_only_texts(run_id):
+            values = _profile_values(source)
+            hit = (shingles and shingles & _shingles(_norm_tokens(source))) or (
+                atoms & _atoms(source)
+            )
+            low = text.lower()
+            hit = hit or any(v in low for v in values)
+            if hit:
+                verdict.add(Finding("local_only", action, f"data from {name}"))
 
     def _taint_texts(self, run_id: str) -> list[tuple[str, str]]:
         """(source label, text) for every result this run got from protected local data."""

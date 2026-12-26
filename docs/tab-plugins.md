@@ -4,7 +4,7 @@ Plugins are standalone applications registered with a declarative manifest. Thei
 data and dependencies stay outside the ACO process. This is an external-UI extension API;
 it does not yet isolate or migrate the existing video/general agent runtime into plugins.
 
-`plugins/ontario-insurance.json` is an example. Required fields: `schema_version=1`, stable
+`plugins/ontario-insurance.json` and `plugins/us-visa.json` are examples. Required fields: `schema_version=1`, stable
 lowercase `id`, `version`, `name.en`, `ui_url`. `name.zh` and bilingual `description` are
 optional. The only supported `permissions` value is `["external_ui"]`.
 Use HTTPS or loopback HTTP; credentials, query strings, fragments and same-origin ACO UIs
@@ -19,8 +19,13 @@ uninstalled or ACO exits. It applies only while the installed manifest equals th
 a pasted look-alike manifest gets no service. If the port already answers (you started it
 yourself), ACO uses it and never stops it. It also appears in the console's service panel
 (start / stop / log, not editable). Its log is `data/services/ontario-insurance.log`.
+The US Visa plugin works the same way (`uv run --project packages/us-visa-agent us-visa-agent
+serve --port 8792`, log `data/services/us-visa.log`). It is also the only plugin aco's agent can
+call: the `visa_*` tools reach its loopback API with the plugin's agent token. That token is read
+in-process and never shown to the LLM. See [Data guard](data-guard.md) for how the profile is
+kept local.
 
-The Plugins tab installs pasted manifests or the built-in Insurance catalog entry. Installed
+The Plugins tab installs pasted manifests or the built-in catalog entries (Insurance, US Visa). Installed
 plugins start disabled. Activate to register a tab; deactivate to remove its frame and prevent
 new navigation from this host. Uninstall deletes registration only. Independent service data,
 running jobs and direct access are unaffected. SQLite registration survives host restarts.

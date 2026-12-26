@@ -69,6 +69,23 @@ INSURANCE = Manifest(
     ui_url="http://127.0.0.1:8791/",
 )
 
+US_VISA = Manifest(
+    id="us-visa",
+    version="0.1.0",
+    name={"en": "US Visa", "zh": "美签助手"},
+    description={
+        "en": "Local US visa helper: DS-160 prep profile, document checklist, AIS appointment refresh (Toronto by default).",
+        "zh": "本机美签助手：DS-160 准备资料、材料清单、AIS 预约刷新（默认多伦多）。",
+    },
+    ui_url="http://127.0.0.1:8792/",
+)
+BUILTIN = {INSURANCE.id: INSURANCE, US_VISA.id: US_VISA}
+# plugin id -> (package directory, console script, extra)
+PACKAGES = {
+    INSURANCE.id: ("insurance-agent", "insurance-agent", "browser"),
+    US_VISA.id: ("us-visa-agent", "us-visa-agent", None),
+}
+
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
@@ -87,24 +104,29 @@ def _uv() -> str | None:
 
 def builtin_services(root: Path = ROOT) -> dict[str, dict]:
     """Plugin id -> a Services spec. Built from code, never from a manifest."""
-    package = root / "packages" / "insurance-agent"
     uv = _uv()
-    if not uv or not (package / "pyproject.toml").is_file():
+    if not uv:
         return {}
-    port = urlsplit(INSURANCE.ui_url).port
-    command = (
-        f"env -u VIRTUAL_ENV {shlex.quote(uv)} run --project {shlex.quote(str(package))} "
-        f"--extra browser insurance-agent serve --port {port}"
-    )
-    return {
-        INSURANCE.id: {
-            "id": INSURANCE.id,
-            "name": "Insurance (plugin)",
+    out = {}
+    for key, (folder, script, extra) in PACKAGES.items():
+        package = root / "packages" / folder
+        if not (package / "pyproject.toml").is_file():
+            continue
+        manifest = BUILTIN[key]
+        port = urlsplit(manifest.ui_url).port
+        command = (
+            f"env -u VIRTUAL_ENV {shlex.quote(uv)} run --project {shlex.quote(str(package))} "
+            + (f"--extra {extra} " if extra else "")
+            + f"{script} serve --port {port}"
+        )
+        out[key] = {
+            "id": key,
+            "name": f"{manifest.name['en']} (plugin)",
             "start": command,
             "port": port,
-            "note": "Started by aco while the Insurance tab is enabled",
+            "note": f"Started by aco while the {manifest.name['en']} tab is enabled",
         }
-    }
+    return out
 
 
 class PluginRegistry:
@@ -158,8 +180,9 @@ class PluginServices:
         services.builtin = list(specs.values())
 
     def managed(self, manifest: dict) -> str | None:
-        if manifest.get("id") in self.specs and manifest == INSURANCE.model_dump():
-            return manifest["id"]
+        key = manifest.get("id")
+        if key in self.specs and key in BUILTIN and manifest == BUILTIN[key].model_dump():
+            return key
         return None
 
     def status(self, manifest: dict) -> dict | None:
@@ -209,7 +232,7 @@ def router(directory: Path, plugin_services: PluginServices | None = None):
     def list_plugins():
         return {
             "installed": [with_status(x) for x in registry.list()],
-            "catalog": [INSURANCE.model_dump()],
+            "catalog": [m.model_dump() for m in BUILTIN.values()],
         }
 
     def guard(request):
